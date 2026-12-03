@@ -7,7 +7,7 @@
   "timings": {
     "cast_hold_seconds": 0.35,
     "wait_after_cast_seconds": 1.0,
-    "shake_scan_timeout_seconds": 12.0,
+    "shake_scan_timeout_seconds": 45.0,
     "reel_timeout_seconds": 30.0,
     "loop_cooldown_seconds": 1.2,
     "reel_tick_seconds": 0.015
@@ -20,27 +20,27 @@
   },
 
   "shake": {
-    "comment": "Region (0..1 fractions) scanned for the white 'Shake!' prompt/button. The macro clicks the brightest matching blob it finds.",
+    "comment": "Region (0..1 fractions) scanned for the blue/cyan circular Shake prompt. The macro clicks the center of a matching ring.",
     "region": { "x": 0.20, "y": 0.20, "w": 0.60, "h": 0.60 },
-    "hsv_lower": [0, 0, 200],
-    "hsv_upper": [180, 60, 255],
+    "hsv_lower": [80, 70, 120],
+    "hsv_upper": [130, 255, 255],
     "min_blob_area": 350,
     "click_settle_seconds": 0.05
   },
 
   "reel": {
-    "comment": "Reeling minigame. 'region' is the whole bar. We track the moving target zone (fish) and the player control marker, then hold/release left-click to keep them aligned.",
-    "region": { "x": 0.30, "y": 0.78, "w": 0.40, "h": 0.06 },
+    "comment": "Reeling minigame. Track the narrow blue-gray fish line and the wide white control zone. Hold left-click to move the white zone right; release to move left.",
+    "region": { "x": 0.27, "y": 0.79, "w": 0.46, "h": 0.11 },
 
-    "target_hsv_lower": [15, 80, 120],
-    "target_hsv_upper": [40, 255, 255],
+    "target_hsv_lower": [103, 55, 55],
+    "target_hsv_upper": [115, 100, 110],
 
-    "control_hsv_lower": [0, 0, 210],
-    "control_hsv_upper": [180, 40, 255],
+    "control_hsv_lower": [0, 0, 175],
+    "control_hsv_upper": [180, 70, 255],
 
     "progress": {
-      "comment": "Optional: a region that turns bright/green as the catch completes. When it is 'full' we stop reeling.",
-      "region": { "x": 0.30, "y": 0.72, "w": 0.40, "h": 0.02 },
+      "comment": "Experimental progress detection; leave disabled until calibrated for your screen.",
+      "region": { "x": 0.39, "y": 0.90, "w": 0.22, "h": 0.02 },
       "hsv_lower": [40, 80, 120],
       "hsv_upper": [90, 255, 255],
       "full_fraction": 0.85,

@@ -1,0 +1,145 @@
+"""State transitions tested without a screen, keyboard hook, or mouse input."""
+
+import importlib.util
+import sys
+import types
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+from vision import ReelReading
+
+
+def load_macro():
+    pynput = types.ModuleType("pynput")
+    pynput.keyboard = types.SimpleNamespace(Listener=object)
+    input_controller = types.ModuleType("input_controller")
+    input_controller.InputController = object
+    with patch.dict(sys.modules, {"pynput": pynput, "input_controller": input_controller}):
+        spec = importlib.util.spec_from_file_location("macro_for_stage_tests", ROOT / "src" / "macro.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    return module
+
+
+class FakeInput:
+    def __init__(self):
+        self.clicks = []
+        self.reel_actions = []
+        self.cleaned = False
+
+    def tap(self, x, y, settle=0):
+        self.clicks.append((x, y))
+
+    def cleanup(self):
+        self.cleaned = True
+
+    def hold_left(self):
+        self.reel_actions.append("hold")
+
+    def release_left(self):
+        self.reel_actions.append("release")
+
+
+class FakeVision:
+    def __init__(self, reel_after, prompt=None):
+        self.calls = 0
+        self.reel_after = reel_after
+        self.prompt = prompt
+
+    def read_reel(self):
+        self.calls += 1
+        if self.calls >= self.reel_after:
+            return ReelReading(80, 50, 0, 100)
+        return ReelReading(None, None, 0, 100)
+
+    def find_shake_click(self):
+        return self.prompt
+
+
+class FakeReelVision:
+    def __init__(self, readings):
+        self.readings = iter(readings)
+
+    def read_progress(self):
+        return None
+
+    def read_reel(self):
+        return next(self.readings)
+
+
+class StageTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.macro_module = load_macro()
+
+    def make_macro(self, vision, timeout=1):
+        macro = self.macro_module.FischMacro.__new__(self.macro_module.FischMacro)
+        macro.vision = vision
+        macro.input = FakeInput()
+        macro.cfg = {"shake": {"click_settle_seconds": 0}}
+        macro._t = {"shake_scan_timeout_seconds": timeout}
+        macro._debug = {"print_state": False}
+        macro.running = True
+        macro.state = self.macro_module.State.SHAKE
+        return macro
+
+    def test_fast_rod_can_skip_shake_and_enter_reel(self):
+        macro = self.make_macro(FakeVision(reel_after=1))
+        macro._do_shake()
+        self.assertEqual(macro.state, self.macro_module.State.REEL)
+        self.assertEqual(macro.input.clicks, [])
+
+    def test_prompt_is_clicked_until_reel_appears(self):
+        macro = self.make_macro(FakeVision(reel_after=3, prompt=(25, 35)))
+        macro._do_shake()
+        self.assertEqual(macro.state, self.macro_module.State.REEL)
+        self.assertEqual(macro.input.clicks, [(25, 35), (25, 35)])
+
+    def test_no_prompt_or_reel_stops_safely(self):
+        macro = self.make_macro(FakeVision(reel_after=999), timeout=-1)
+        macro._do_shake()
+        self.assertEqual(macro.state, self.macro_module.State.IDLE)
+        self.assertFalse(macro.running)
+        self.assertTrue(macro.input.cleaned)
+
+    def test_reel_holds_right_releases_left_and_on_lost_tracking(self):
+        readings = [
+            ReelReading(80, 20, 0, 100),
+            ReelReading(20, 80, 0, 100),
+            ReelReading(None, None, 0, 100),
+        ]
+        macro = self.make_macro(FakeReelVision(readings))
+        macro.cfg["reel"] = {"deadzone_frac": 0.04, "hold_bias": 0.5,
+                             "progress": {"full_fraction": 0.85}}
+        macro._t.update({"reel_timeout_seconds": 1,
+                         "reel_tick_seconds": 0.001})
+        calls = 0
+
+        def stop_after_three(_):
+            nonlocal calls
+            calls += 1
+            if calls == 3:
+                macro.running = False
+
+        with patch.object(self.macro_module.time, "sleep", side_effect=stop_after_three):
+            macro._do_reel()
+        self.assertEqual(macro.input.reel_actions,
+                         ["hold", "release", "release", "release"])
+        self.assertEqual(macro.state, self.macro_module.State.IDLE)
+
+    def test_reel_timeout_does_not_claim_a_catch(self):
+        macro = self.make_macro(FakeReelVision([]))
+        macro.cfg["reel"] = {"progress": {"full_fraction": 0.85}}
+        macro._t.update({"reel_timeout_seconds": -1,
+                         "reel_tick_seconds": 0.001})
+        macro.stats = {"catches": 0}
+        macro._do_reel()
+        self.assertEqual(macro.stats["catches"], 0)
+        self.assertEqual(macro.state, self.macro_module.State.COOLDOWN)
+
+
+if __name__ == "__main__":
+    unittest.main()
