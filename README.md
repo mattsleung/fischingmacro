@@ -203,12 +203,15 @@ blocks fishing.
 | Setting | What it does |
 |--------|--------------|
 | `cast.click_x_frac` / `click_y_frac` | Where the rod is cast (0..1 of screen). |
-| `shake.hsv_lower/upper` | Color of the "Shake!" ring (default = blue/cyan). |
+| `shake.hsv_lower/upper` | Color of the blue/cyan "Shake!" ring; dark circular prompts are detected separately. |
 | `shake.min_blob_area` | Ignore blobs smaller than this (kills noise). |
 | `reel.target_hsv_*` | Color of the narrow blue-gray fish line. |
 | `reel.control_hsv_*` | Color of the wide white control zone. |
-| `reel.deadzone_frac` | How centered is "close enough" before adjusting. |
-| `reel.hold_bias` | ≥0.5 = hold when centered (counteracts gravity); <0.5 = release. |
+| `reel.deadzone_frac` | Width of the central zone where the macro uses short clicks to steady the bar. |
+| `reel.hold_bias` | Fraction of each central pulse spent holding (0..1, default 0.5). |
+| `reel.lookahead_seconds` | How far ahead to predict the bar's position before switching direction. |
+| `reel.pulse_seconds` | Length of each hold/release cycle near the fish line. |
+| `reel.catchup_frac` | Distance from the fish beyond which the macro holds or releases continuously to catch up. |
 | `reel.progress.enabled` | Experimental progress-bar detection; leave disabled until calibrated. |
 | `timings.*` | All the delays/timeouts, in seconds. |
 | `catch.region` | Where the caught-fish popup appears (for the HF brain). |
@@ -221,7 +224,10 @@ blocks fishing.
 | `huggingface.min_confidence` | Minimum score (0..1) before we call it good. |
 
 **Reeling too far right?** Lower `hold_bias`. **Too far left?** Raise it.
-**Jittery?** Increase `deadzone_frac` a little.
+The controller also learns the observed left and right movement speeds and
+adjusts its balance near the fish line.
+**Still wobbling around the fish line?** Try a small change to `lookahead_seconds`
+or `deadzone_frac`, then test one catch at a time.
 
 ---
 

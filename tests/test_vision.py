@@ -1,4 +1,5 @@
 import json
+import math
 import sys
 import unittest
 from pathlib import Path
@@ -8,7 +9,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
-from vision import ReelReading, Vision, should_hold_reel
+from vision import ReelController, ReelReading, Vision, should_hold_reel
 
 
 class VisionTests(unittest.TestCase):
@@ -39,6 +40,26 @@ class VisionTests(unittest.TestCase):
         self.config["shake"]["region"] = {"x": 0, "y": 0, "w": 1, "h": 1}
         frame = np.zeros((400, 400, 3), dtype=np.uint8)
         cv2.circle(frame, (200, 200), 65, (255, 210, 90), -1)
+        self.vision.grab = lambda region: frame
+        self.assertIsNone(self.vision.find_shake_click())
+
+    def test_dark_shake_prompt_from_new_game_theme(self):
+        self.config["shake"]["region"] = {"x": 0, "y": 0, "w": 1, "h": 1}
+        frame = np.full((400, 400, 3), (130, 110, 100), dtype=np.uint8)
+        cv2.circle(frame, (230, 255), 33, (50, 55, 65), -1)
+        cv2.circle(frame, (230, 255), 31, (170, 175, 180), 1)
+        cv2.putText(frame, "SHAKE", (205, 260), cv2.FONT_HERSHEY_SIMPLEX,
+                    .3, (225, 225, 225), 1)
+        self.vision.grab = lambda region: frame
+        point = self.vision.find_shake_click()
+        self.assertIsNotNone(point)
+        self.assertAlmostEqual(point[0], 230, delta=2)
+        self.assertAlmostEqual(point[1], 255, delta=2)
+
+    def test_plain_dark_circle_is_not_shake_prompt(self):
+        self.config["shake"]["region"] = {"x": 0, "y": 0, "w": 1, "h": 1}
+        frame = np.full((400, 400, 3), 150, dtype=np.uint8)
+        cv2.circle(frame, (230, 255), 33, (50, 55, 65), -1)
         self.vision.grab = lambda region: frame
         self.assertIsNone(self.vision.find_shake_click())
 
@@ -78,6 +99,47 @@ class VisionTests(unittest.TestCase):
         self.assertFalse(should_hold_reel(ReelReading(52, 50, 0, 100), 0.04, 0.4))
         with self.assertRaises(ValueError):
             should_hold_reel(ReelReading(None, 50, 0, 100), 0.04, 0.5)
+
+    def test_reel_controller_anticipates_motion_and_pulses_at_center(self):
+        controller = ReelController(.01, .5)
+        self.assertTrue(controller.decide(ReelReading(60, 40, 0, 100), 0.0))
+        # Keep full speed while far away even when already moving right.
+        self.assertTrue(controller.decide(ReelReading(60, 53, 0, 100), .06))
+        # Near the target, reverse early when the bar is still moving right.
+        self.assertFalse(controller.decide(ReelReading(60, 61, 0, 100), .12))
+        controller.reset()
+        self.assertTrue(controller.decide(ReelReading(50, 50, 0, 100), 1.0))
+        self.assertFalse(controller.decide(ReelReading(50, 50, 0, 100), 1.05))
+        self.assertTrue(controller.decide(ReelReading(50, 50, 0, 100), 1.09))
+
+    def test_reel_controller_stays_nearer_moving_fish_in_simple_model(self):
+        def mean_distance(control):
+            position = 400.0
+            distances = []
+            for step in range(500):
+                now = step * .01
+                fish = 400 + 70 * math.sin(now * .8)
+                reading = ReelReading(fish, position, 0, 800)
+                held = control(reading, now)
+                position += (180 if held else -180) * .01
+                distances.append(abs(fish - position))
+            return sum(distances) / len(distances)
+
+        old = mean_distance(lambda reading, now: should_hold_reel(reading, .04, .5))
+        controller = ReelController(.01, .5)
+        improved = mean_distance(controller.decide)
+        self.assertLess(improved, old * .6)
+
+    def test_reel_controller_learns_unequal_left_and_right_speeds(self):
+        controller = ReelController()
+        position = 400.0
+        for step in range(500):
+            held = controller.decide(ReelReading(400, position, 0, 800),
+                                     step * .01)
+            position += (100 if held else -300) * .01
+        self.assertAlmostEqual(controller.right_speed, 100, delta=2)
+        self.assertAlmostEqual(controller.left_speed, 300, delta=2)
+        self.assertLess(abs(position - 400), 20)
 
 
 if __name__ == "__main__":

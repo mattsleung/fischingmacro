@@ -161,7 +161,7 @@ def pick_color(cfg: dict) -> None:
     # (dotted lower key, dotted upper key, friendly prompt)
     targets = [
         ("shake.hsv_lower", "shake.hsv_upper",
-         "SHAKE prompt (sample several points on the blue/cyan ring)"),
+         "SHAKE blue/cyan ring, if present (dark circular prompts are detected automatically)"),
         ("reel.target_hsv_lower", "reel.target_hsv_upper",
          "REEL narrow blue-gray fish line"),
         ("reel.control_hsv_lower", "reel.control_hsv_upper",
