@@ -33,15 +33,17 @@ while AFK.
 A tiny state machine drives everything:
 
 ```
-CAST → WAIT FOR BITE → SHAKE (click the white prompt) → REEL (keep marker on fish)
+CAST → WAIT FOR BITE → SHAKE (click the blue ring, if shown) → REEL (keep white bar on fish line)
      → [Hugging Face grades the catch → favorite if good] → repeat
 ```
 
 1. **Cast** – clicks/holds at your cast point to throw the rod.
-2. **Shake** – the vision engine finds the bright "Shake!" prompt anywhere in a
-   region and clicks it until the bite is secured.
-3. **Reel** – it tracks the moving **fish/target** and your **control marker**,
-   then holds/releases left-click to keep them aligned until the catch lands.
+2. **Shake** – the vision engine finds the blue/cyan circular "Shake!" prompt
+   in its configured region and clicks its center. Some rods skip this prompt;
+   the macro can move directly to reeling when it sees the reel UI.
+3. **Reel** – it tracks the narrow fish line and the wide white control zone.
+   Holding left-click moves the white zone right; releasing moves it left.
+   The macro tries to keep the white zone centered on the fish line.
 4. **Grade (optional, cloud)** – it screenshots the caught-fish popup and asks the
    Hugging Face model whether it's a good/rare catch; if so, it presses your
    favorite key to keep it.
@@ -201,13 +203,13 @@ blocks fishing.
 | Setting | What it does |
 |--------|--------------|
 | `cast.click_x_frac` / `click_y_frac` | Where the rod is cast (0..1 of screen). |
-| `shake.hsv_lower/upper` | Color of the "Shake!" prompt (default = white). |
+| `shake.hsv_lower/upper` | Color of the "Shake!" ring (default = blue/cyan). |
 | `shake.min_blob_area` | Ignore blobs smaller than this (kills noise). |
-| `reel.target_hsv_*` | Color of the fish/target marker. |
-| `reel.control_hsv_*` | Color of your player control marker. |
+| `reel.target_hsv_*` | Color of the narrow blue-gray fish line. |
+| `reel.control_hsv_*` | Color of the wide white control zone. |
 | `reel.deadzone_frac` | How centered is "close enough" before adjusting. |
 | `reel.hold_bias` | ≥0.5 = hold when centered (counteracts gravity); <0.5 = release. |
-| `reel.progress.enabled` | Turn on to end reeling when a green progress bar fills. |
+| `reel.progress.enabled` | Experimental progress-bar detection; leave disabled until calibrated. |
 | `timings.*` | All the delays/timeouts, in seconds. |
 | `catch.region` | Where the caught-fish popup appears (for the HF brain). |
 | `catch.favorite_key` | Key to press on a good catch (Fisch's default: `f`). |

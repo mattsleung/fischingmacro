@@ -161,11 +161,11 @@ def pick_color(cfg: dict) -> None:
     # (dotted lower key, dotted upper key, friendly prompt)
     targets = [
         ("shake.hsv_lower", "shake.hsv_upper",
-         "SHAKE prompt (the white 'Shake!' text/button)"),
+         "SHAKE prompt (sample several points on the blue/cyan ring)"),
         ("reel.target_hsv_lower", "reel.target_hsv_upper",
-         "REEL fish/target marker"),
+         "REEL narrow blue-gray fish line"),
         ("reel.control_hsv_lower", "reel.control_hsv_upper",
-         "REEL your control marker"),
+         "REEL wide white control zone"),
     ]
     img, _ = grab_full(cfg)
     disp, _ = _fit(img)

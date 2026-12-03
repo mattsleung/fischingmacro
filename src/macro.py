@@ -9,7 +9,7 @@ The brain. A small state machine that plays Fisch on autopilot:
 
   CAST      : click at the cast point to throw the rod.
   WAIT_BITE : short pause while the bobber lands / a fish bites.
-  SHAKE     : the vision engine hunts the white "Shake!" prompt and clicks it
+  SHAKE     : the vision engine hunts the blue/cyan "Shake!" ring and clicks it
               repeatedly until it disappears (bite secured).
   REEL      : the control loop. Vision reads the fish (target) and the player
               marker; we hold/release left-click to keep the marker on the fish
@@ -39,7 +39,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from hf_client import HuggingFaceBrain          # noqa: E402
 from input_controller import InputController  # noqa: E402
 from paths import resolve_config_path, setup_logging  # noqa: E402
-from vision import Vision                       # noqa: E402
+from vision import Vision, should_hold_reel     # noqa: E402
 
 
 class State(Enum):
@@ -153,24 +153,33 @@ class FischMacro:
         self._log("scanning for shake prompt")
         deadline = time.time() + self._t["shake_scan_timeout_seconds"]
         clicks = 0
-        misses = 0
+        reel_frames = 0
         settle = self.cfg["shake"].get("click_settle_seconds", 0.05)
 
         while self.running and time.time() < deadline:
+            # A fast rod may open the reel bar before the shake search expires.
+            # Require several consecutive readings to avoid a one-frame match.
+            reel_frames = reel_frames + 1 if self.vision.read_reel().valid else 0
+            if reel_frames >= 3:
+                self.state = State.REEL
+                return
+            if reel_frames:
+                # Do not click a lingering prompt while confirming the reel UI.
+                time.sleep(0.03)
+                continue
             point = self.vision.find_shake_click()
             if point:
                 self.input.tap(point[0], point[1], settle=settle)
                 clicks += 1
-                misses = 0
             else:
-                misses += 1
-                # A short streak of "no prompt" after we've clicked at least
-                # once means the shake phase is over -> move on to reeling.
-                if clicks > 0 and misses >= 6:
-                    break
                 time.sleep(0.03)
 
-        self.state = State.REEL if self.running else State.IDLE
+        if self.running:
+            print(f"[SHAKE] Timed out after {clicks} prompt clicks without seeing the reel bar. "
+                  "Stopped; check the shake and reel regions and colors.")
+            self.running = False
+            self.input.cleanup()
+        self.state = State.IDLE
 
     def _do_reel(self) -> None:
         self._log("reeling")
@@ -181,6 +190,8 @@ class FischMacro:
 
         deadline = time.time() + self._t["reel_timeout_seconds"]
         last_valid = time.time()
+        seen_valid = False
+        last_missing_log = 0.0
         empty_streak = 0
 
         while self.running and time.time() < deadline:
@@ -192,40 +203,41 @@ class FischMacro:
 
             reading = self.vision.read_reel()
             if not reading.valid:
+                self.input.release_left()
                 empty_streak += 1
+                now = time.time()
+                if now - last_missing_log >= 5:
+                    missing = []
+                    if reading.target_x is None:
+                        missing.append("fish target")
+                    if reading.control_x is None:
+                        missing.append("control marker")
+                    print(f"[REEL] Cannot see {', '.join(missing)}; check the reel region and colors.")
+                    last_missing_log = now
                 # If the bar disappeared for a moment after we were tracking,
                 # the catch likely finished.
-                if time.time() - last_valid > 0.6 and empty_streak > 8:
+                if seen_valid and now - last_valid > 0.6 and empty_streak > 8:
                     self._catch_done("bar gone")
                     return
                 time.sleep(tick)
                 continue
 
             empty_streak = 0
+            seen_valid = True
             last_valid = time.time()
 
-            span = max(1.0, reading.region_right - reading.region_left)
-            error = (reading.target_x - reading.control_x) / span  # -1..1
-
-            if error > deadzone_frac:
-                # target is to the RIGHT of us -> push right (hold)
+            if should_hold_reel(reading, deadzone_frac, hold_bias):
                 self.input.hold_left()
-            elif error < -deadzone_frac:
-                # target is to the LEFT -> release to drift left
-                self.input.release_left()
             else:
-                # centered: apply a light bias hold to counteract gravity
-                if hold_bias >= 0.5:
-                    self.input.hold_left()
-                else:
-                    self.input.release_left()
+                self.input.release_left()
 
             time.sleep(tick)
 
         # timed out or stopped
         self.input.release_left()
         if self.running:
-            self._catch_done("reel timeout")
+            print("[REEL] Timed out; catch not confirmed. Check marker detection and timing.")
+            self.state = State.COOLDOWN
         else:
             self.state = State.IDLE
 
