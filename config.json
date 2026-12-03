@@ -47,10 +47,11 @@
       "enabled": false
     },
 
-    "deadzone_frac": 0.015,
+    "deadzone_frac": 0.01,
     "hold_bias": 0.5,
-    "lookahead_seconds": 0.15,
-    "pulse_seconds": 0.12
+    "lookahead_seconds": 0.04,
+    "pulse_seconds": 0.08,
+    "catchup_frac": 0.04
   },
 
   "catch": {

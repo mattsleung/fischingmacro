@@ -211,6 +211,7 @@ blocks fishing.
 | `reel.hold_bias` | Fraction of each central pulse spent holding (0..1, default 0.5). |
 | `reel.lookahead_seconds` | How far ahead to predict the bar's position before switching direction. |
 | `reel.pulse_seconds` | Length of each hold/release cycle near the fish line. |
+| `reel.catchup_frac` | Distance from the fish beyond which the macro holds or releases continuously to catch up. |
 | `reel.progress.enabled` | Experimental progress-bar detection; leave disabled until calibrated. |
 | `timings.*` | All the delays/timeouts, in seconds. |
 | `catch.region` | Where the caught-fish popup appears (for the HF brain). |
@@ -223,6 +224,8 @@ blocks fishing.
 | `huggingface.min_confidence` | Minimum score (0..1) before we call it good. |
 
 **Reeling too far right?** Lower `hold_bias`. **Too far left?** Raise it.
+The controller also learns the observed left and right movement speeds and
+adjusts its balance near the fish line.
 **Still wobbling around the fish line?** Try a small change to `lookahead_seconds`
 or `deadzone_frac`, then test one catch at a time.
 

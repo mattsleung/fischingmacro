@@ -56,13 +56,15 @@ class ReelController:
     Short pulses near the target approximate a steady position.
     """
 
-    def __init__(self, deadzone_frac: float = 0.04, hold_bias: float = 0.5,
-                 lookahead_seconds: float = 0.15,
-                 pulse_seconds: float = 0.12) -> None:
+    def __init__(self, deadzone_frac: float = 0.01, hold_bias: float = 0.5,
+                 lookahead_seconds: float = 0.04,
+                 pulse_seconds: float = 0.08,
+                 catchup_frac: float = 0.04) -> None:
         self.deadzone_frac = deadzone_frac
         self.hold_bias = min(1.0, max(0.0, hold_bias))
         self.lookahead_seconds = lookahead_seconds
         self.pulse_seconds = pulse_seconds
+        self.catchup_frac = catchup_frac
         self.reset()
 
     def reset(self) -> None:
@@ -70,6 +72,9 @@ class ReelController:
         self.last_time: Optional[float] = None
         self.velocity = 0.0
         self.pulse_start: Optional[float] = None
+        self.last_action: Optional[bool] = None
+        self.right_speed: Optional[float] = None
+        self.left_speed: Optional[float] = None
 
     def decide(self, reading: ReelReading, now: float) -> bool:
         if not reading.valid:
@@ -83,25 +88,54 @@ class ReelController:
                 # A bad detection must not produce a huge prediction.
                 measured = max(-span * 3, min(span * 3, measured))
                 self.velocity = 0.6 * self.velocity + 0.4 * measured
+                if self.last_action is True and measured > 0:
+                    self.right_speed = (measured if self.right_speed is None else
+                                        .8 * self.right_speed + .2 * measured)
+                elif self.last_action is False and measured < 0:
+                    speed = -measured
+                    self.left_speed = (speed if self.left_speed is None else
+                                       .8 * self.left_speed + .2 * speed)
             else:
                 self.velocity = 0.0
         self.last_x = reading.control_x
         self.last_time = now
 
-        error = (reading.target_x - reading.control_x -
-                 self.velocity * self.lookahead_seconds) / span
+        raw_error = (reading.target_x - reading.control_x) / span
+        # Far from the fish, use the full input. Early reversals here make the
+        # bar look slow and prevent it from catching up with a moving fish.
+        if raw_error > self.catchup_frac:
+            self.pulse_start = None
+            self.last_action = True
+            return True
+        if raw_error < -self.catchup_frac:
+            self.pulse_start = None
+            self.last_action = False
+            return False
+        anticipation = max(-self.catchup_frac * .5,
+                           min(self.catchup_frac * .5,
+                               self.velocity * self.lookahead_seconds / span))
+        error = raw_error - anticipation
         if error > self.deadzone_frac:
             self.pulse_start = None
+            self.last_action = True
             return True
         if error < -self.deadzone_frac:
             self.pulse_start = None
+            self.last_action = False
             return False
         if self.pulse_start is None:
             self.pulse_start = now
+        if self.right_speed and self.left_speed:
+            duty = self.left_speed / (self.right_speed + self.left_speed)
+            duty = max(.15, min(.85, duty))
+        else:
+            duty = self.hold_bias
         if self.pulse_seconds <= 0:
-            return self.hold_bias >= 0.5
+            self.last_action = duty >= .5
+            return self.last_action
         phase = ((now - self.pulse_start) % self.pulse_seconds) / self.pulse_seconds
-        return phase < self.hold_bias
+        self.last_action = phase < duty
+        return self.last_action
 
 
 class Vision:

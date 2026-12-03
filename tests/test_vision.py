@@ -101,16 +101,16 @@ class VisionTests(unittest.TestCase):
             should_hold_reel(ReelReading(None, 50, 0, 100), 0.04, 0.5)
 
     def test_reel_controller_anticipates_motion_and_pulses_at_center(self):
-        controller = ReelController(.04, .5, lookahead_seconds=.15,
-                                    pulse_seconds=.12)
+        controller = ReelController(.01, .5)
         self.assertTrue(controller.decide(ReelReading(60, 40, 0, 100), 0.0))
-        # The bar is still left of the fish, but moving right fast enough
-        # that holding now would overshoot.
-        self.assertFalse(controller.decide(ReelReading(60, 53, 0, 100), .06))
+        # Keep full speed while far away even when already moving right.
+        self.assertTrue(controller.decide(ReelReading(60, 53, 0, 100), .06))
+        # Near the target, reverse early when the bar is still moving right.
+        self.assertFalse(controller.decide(ReelReading(60, 61, 0, 100), .12))
         controller.reset()
         self.assertTrue(controller.decide(ReelReading(50, 50, 0, 100), 1.0))
-        self.assertFalse(controller.decide(ReelReading(50, 50, 0, 100), 1.07))
-        self.assertTrue(controller.decide(ReelReading(50, 50, 0, 100), 1.13))
+        self.assertFalse(controller.decide(ReelReading(50, 50, 0, 100), 1.05))
+        self.assertTrue(controller.decide(ReelReading(50, 50, 0, 100), 1.09))
 
     def test_reel_controller_stays_nearer_moving_fish_in_simple_model(self):
         def mean_distance(control):
@@ -126,9 +126,20 @@ class VisionTests(unittest.TestCase):
             return sum(distances) / len(distances)
 
         old = mean_distance(lambda reading, now: should_hold_reel(reading, .04, .5))
-        controller = ReelController(.015, .5)
+        controller = ReelController(.01, .5)
         improved = mean_distance(controller.decide)
         self.assertLess(improved, old * .6)
+
+    def test_reel_controller_learns_unequal_left_and_right_speeds(self):
+        controller = ReelController()
+        position = 400.0
+        for step in range(500):
+            held = controller.decide(ReelReading(400, position, 0, 800),
+                                     step * .01)
+            position += (100 if held else -300) * .01
+        self.assertAlmostEqual(controller.right_speed, 100, delta=2)
+        self.assertAlmostEqual(controller.left_speed, 300, delta=2)
+        self.assertLess(abs(position - 400), 20)
 
 
 if __name__ == "__main__":

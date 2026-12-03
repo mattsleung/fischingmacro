@@ -184,11 +184,12 @@ class FischMacro:
     def _do_reel(self) -> None:
         self._log("reeling")
         r = self.cfg["reel"]
-        deadzone_frac = float(r.get("deadzone_frac", 0.04))
+        deadzone_frac = float(r.get("deadzone_frac", 0.01))
         hold_bias = float(r.get("hold_bias", 0.5))
         controller = ReelController(deadzone_frac, hold_bias,
-                                    float(r.get("lookahead_seconds", 0.15)),
-                                    float(r.get("pulse_seconds", 0.12)))
+                                    float(r.get("lookahead_seconds", 0.04)),
+                                    float(r.get("pulse_seconds", 0.08)),
+                                    float(r.get("catchup_frac", 0.04)))
         tick = self._t["reel_tick_seconds"]
 
         deadline = time.time() + self._t["reel_timeout_seconds"]
