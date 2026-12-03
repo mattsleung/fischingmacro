@@ -5,7 +5,7 @@ The local, forever-free "AI" of the macro: a computer-vision engine built on
 OpenCV. No cloud, no API keys, no cost. It grabs pixels from your screen and
 answers three questions the macro needs:
 
-  1. find_shake_click()  -> center of the blue/cyan "Shake!" ring, if visible
+  1. find_shake_click()  -> center of a colored or dark "Shake!" prompt
   2. read_reel()         -> where is the target (fish) and the player marker?
   3. read_progress()     -> is the catch progress bar full yet?
 
@@ -47,6 +47,61 @@ def should_hold_reel(reading: ReelReading, deadzone_frac: float,
     if error < -deadzone_frac:
         return False
     return hold_bias >= 0.5
+
+
+class ReelController:
+    """Anticipate bar motion and pulse the button near the fish line.
+
+    The game has only two inputs: held moves right, released moves left.
+    Short pulses near the target approximate a steady position.
+    """
+
+    def __init__(self, deadzone_frac: float = 0.04, hold_bias: float = 0.5,
+                 lookahead_seconds: float = 0.15,
+                 pulse_seconds: float = 0.12) -> None:
+        self.deadzone_frac = deadzone_frac
+        self.hold_bias = min(1.0, max(0.0, hold_bias))
+        self.lookahead_seconds = lookahead_seconds
+        self.pulse_seconds = pulse_seconds
+        self.reset()
+
+    def reset(self) -> None:
+        self.last_x: Optional[float] = None
+        self.last_time: Optional[float] = None
+        self.velocity = 0.0
+        self.pulse_start: Optional[float] = None
+
+    def decide(self, reading: ReelReading, now: float) -> bool:
+        if not reading.valid:
+            self.reset()
+            raise ValueError("Both reel markers must be visible before controlling input")
+        span = max(1.0, reading.region_right - reading.region_left)
+        if self.last_time is not None and now > self.last_time:
+            dt = now - self.last_time
+            if dt <= 0.25:
+                measured = (reading.control_x - self.last_x) / dt
+                # A bad detection must not produce a huge prediction.
+                measured = max(-span * 3, min(span * 3, measured))
+                self.velocity = 0.6 * self.velocity + 0.4 * measured
+            else:
+                self.velocity = 0.0
+        self.last_x = reading.control_x
+        self.last_time = now
+
+        error = (reading.target_x - reading.control_x -
+                 self.velocity * self.lookahead_seconds) / span
+        if error > self.deadzone_frac:
+            self.pulse_start = None
+            return True
+        if error < -self.deadzone_frac:
+            self.pulse_start = None
+            return False
+        if self.pulse_start is None:
+            self.pulse_start = now
+        if self.pulse_seconds <= 0:
+            return self.hold_bias >= 0.5
+        phase = ((now - self.pulse_start) % self.pulse_seconds) / self.pulse_seconds
+        return phase < self.hold_bias
 
 
 class Vision:
@@ -132,10 +187,59 @@ class Vision:
             best = (cx, cy)
 
         if best is None:
+            best = self._dark_shake_prompt(frame)
+        if best is None:
             return None
 
         box = self._region_box(region)
         return (int(box["left"] + best[0]), int(box["top"] + best[1]))
+
+    def _dark_shake_prompt(self, frame: np.ndarray) -> Optional[Tuple[float, float]]:
+        """Find the charcoal circular prompt seen in the recorded Mac game UI."""
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        mask = cv2.inRange(gray, 0, 95)
+        mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE,
+                                np.ones((5, 5), np.uint8))
+        contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL,
+                                       cv2.CHAIN_APPROX_SIMPLE)
+        best = None
+        best_score = 0.0
+        for contour in contours:
+            area = cv2.contourArea(contour)
+            x, y, w, h = cv2.boundingRect(contour)
+            if area < 900 or not 0.78 <= w / max(h, 1) <= 1.22:
+                continue
+            perimeter = cv2.arcLength(contour, True)
+            circularity = 4 * np.pi * area / (perimeter * perimeter) if perimeter else 0
+            if circularity < 0.78:
+                continue
+            cx, cy = x + w / 2, y + h / 2
+            radius = (w + h) / 4
+            if not 0.025 * self.screen_h <= radius <= 0.09 * self.screen_h:
+                continue
+            # The recorded prompt has a dark interior. Its thin outline can
+            # be obscured by scenery and video compression, so shape is the
+            # more reliable signal here.
+            y0, y1 = max(0, int(cy - radius)), min(gray.shape[0], int(cy + radius) + 1)
+            x0, x1 = max(0, int(cx - radius)), min(gray.shape[1], int(cx + radius) + 1)
+            yy, xx = np.ogrid[y0:y1, x0:x1]
+            distance = np.sqrt((xx - cx) ** 2 + (yy - cy) ** 2) / radius
+            patch = gray[y0:y1, x0:x1]
+            inner = patch[distance < 0.65]
+            if inner.size == 0:
+                continue
+            if np.median(inner) > 90:
+                continue
+            # The word SHAKE is bright inside the otherwise dark disc.
+            text_y0, text_y1 = max(0, int(cy - radius * .25)), min(gray.shape[0], int(cy + radius * .25))
+            text_x0, text_x1 = max(0, int(cx - radius * .75)), min(gray.shape[1], int(cx + radius * .75))
+            text_band = gray[text_y0:text_y1, text_x0:text_x1]
+            if text_band.size == 0 or np.mean(text_band > 150) < .04:
+                continue
+            if area > best_score:
+                best_score = area
+                best = (cx, cy)
+        return best
 
     # ---- 2) reel minigame ----------------------------------------------
     def read_reel(self) -> ReelReading:

@@ -39,7 +39,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from hf_client import HuggingFaceBrain          # noqa: E402
 from input_controller import InputController  # noqa: E402
 from paths import resolve_config_path, setup_logging  # noqa: E402
-from vision import Vision, should_hold_reel     # noqa: E402
+from vision import ReelController, Vision     # noqa: E402
 
 
 class State(Enum):
@@ -186,6 +186,9 @@ class FischMacro:
         r = self.cfg["reel"]
         deadzone_frac = float(r.get("deadzone_frac", 0.04))
         hold_bias = float(r.get("hold_bias", 0.5))
+        controller = ReelController(deadzone_frac, hold_bias,
+                                    float(r.get("lookahead_seconds", 0.15)),
+                                    float(r.get("pulse_seconds", 0.12)))
         tick = self._t["reel_tick_seconds"]
 
         deadline = time.time() + self._t["reel_timeout_seconds"]
@@ -204,6 +207,7 @@ class FischMacro:
             reading = self.vision.read_reel()
             if not reading.valid:
                 self.input.release_left()
+                controller.reset()
                 empty_streak += 1
                 now = time.time()
                 if now - last_missing_log >= 5:
@@ -226,7 +230,7 @@ class FischMacro:
             seen_valid = True
             last_valid = time.time()
 
-            if should_hold_reel(reading, deadzone_frac, hold_bias):
+            if controller.decide(reading, time.monotonic()):
                 self.input.hold_left()
             else:
                 self.input.release_left()

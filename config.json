@@ -20,8 +20,8 @@
   },
 
   "shake": {
-    "comment": "Region (0..1 fractions) scanned for the blue/cyan circular Shake prompt. The macro clicks the center of a matching ring.",
-    "region": { "x": 0.20, "y": 0.20, "w": 0.60, "h": 0.60 },
+    "comment": "Region (0..1 fractions) scanned for a blue/cyan ring or a dark circular Shake prompt. The macro clicks its center.",
+    "region": { "x": 0.20, "y": 0.20, "w": 0.60, "h": 0.68 },
     "hsv_lower": [80, 70, 120],
     "hsv_upper": [130, 255, 255],
     "min_blob_area": 350,
@@ -47,8 +47,10 @@
       "enabled": false
     },
 
-    "deadzone_frac": 0.04,
-    "hold_bias": 0.5
+    "deadzone_frac": 0.015,
+    "hold_bias": 0.5,
+    "lookahead_seconds": 0.15,
+    "pulse_seconds": 0.12
   },
 
   "catch": {
