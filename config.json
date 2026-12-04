@@ -21,7 +21,7 @@
 
   "shake": {
     "comment": "Region (0..1 fractions) scanned for a blue/cyan ring or a dark circular Shake prompt. The macro clicks its center.",
-    "region": { "x": 0.20, "y": 0.20, "w": 0.60, "h": 0.68 },
+    "region": { "x": 0.08, "y": 0.15, "w": 0.84, "h": 0.73 },
     "hsv_lower": [80, 70, 120],
     "hsv_upper": [130, 255, 255],
     "min_blob_area": 350,
@@ -29,7 +29,7 @@
   },
 
   "reel": {
-    "comment": "Reeling minigame. Track the narrow blue-gray fish line and the wide white control zone. Hold left-click to move the white zone right; release to move left.",
+    "comment": "Reeling minigame. Track the blue-gray fish line and the moving control zone, which can be white or dark red. Hold left-click to move right; release to move left.",
     "region": { "x": 0.27, "y": 0.79, "w": 0.46, "h": 0.11 },
 
     "target_hsv_lower": [103, 55, 55],
@@ -37,6 +37,8 @@
 
     "control_hsv_lower": [0, 0, 175],
     "control_hsv_upper": [180, 70, 255],
+    "control_dark_hsv_lower": [0, 80, 35],
+    "control_dark_hsv_upper": [15, 200, 150],
 
     "progress": {
       "comment": "Experimental progress detection; leave disabled until calibrated for your screen.",

@@ -75,6 +75,20 @@ class VisionTests(unittest.TestCase):
         self.assertAlmostEqual(reading.control_x, 185, delta=2)
         self.assertAlmostEqual(reading.target_x, 198, delta=2)
 
+    def test_reel_tracks_dark_control_zone_after_white_zone(self):
+        self.config["reel"]["region"] = {"x": 0, "y": 0, "w": 1, "h": 1}
+        frame = np.full((400, 400, 3), (85, 75, 90), dtype=np.uint8)
+        cv2.rectangle(frame, (125, 301), (245, 325), (238, 238, 238), -1)
+        cv2.rectangle(frame, (195, 290), (201, 332), (79, 65, 57), -1)
+        self.vision.grab = lambda region: frame
+        self.assertTrue(self.vision.read_reel().valid)
+        cv2.rectangle(frame, (125, 301), (245, 325), (37, 41, 74), -1)
+        cv2.rectangle(frame, (270, 300), (390, 329), (37, 41, 74), -1)
+        self.vision.grab = lambda region: frame
+        reading = self.vision.read_reel()
+        self.assertTrue(reading.valid)
+        self.assertAlmostEqual(reading.control_x, 185, delta=2)
+
     def test_reel_rejects_missing_marker(self):
         self.config["reel"]["region"] = {"x": 0, "y": 0, "w": 1, "h": 1}
         frame = np.zeros((400, 400, 3), dtype=np.uint8)

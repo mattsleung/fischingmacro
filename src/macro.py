@@ -151,6 +151,7 @@ class FischMacro:
 
     def _do_shake(self) -> None:
         self._log("scanning for shake prompt")
+        self.vision._last_control_x = None
         deadline = time.time() + self._t["shake_scan_timeout_seconds"]
         clicks = 0
         reel_frames = 0
@@ -219,10 +220,11 @@ class FischMacro:
                         missing.append("control marker")
                     print(f"[REEL] Cannot see {', '.join(missing)}; check the reel region and colors.")
                     last_missing_log = now
-                # If the bar disappeared for a moment after we were tracking,
-                # the catch likely finished.
+                # A lost bar can also mean a detection failure. Do not claim
+                # a catch unless an explicit completion signal was observed.
                 if seen_valid and now - last_valid > 0.6 and empty_streak > 8:
-                    self._catch_done("bar gone")
+                    print("[REEL] Bar disappeared; catch unconfirmed. Stopping this reel attempt.")
+                    self.state = State.COOLDOWN
                     return
                 time.sleep(tick)
                 continue

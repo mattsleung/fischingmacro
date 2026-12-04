@@ -140,6 +140,34 @@ class StageTests(unittest.TestCase):
         self.assertEqual(macro.stats["catches"], 0)
         self.assertEqual(macro.state, self.macro_module.State.COOLDOWN)
 
+    def test_lost_reel_bar_does_not_claim_a_catch(self):
+        class VanishingVision:
+            calls = 0
+
+            def read_progress(self):
+                return None
+
+            def read_reel(self):
+                self.calls += 1
+                if self.calls == 1:
+                    return ReelReading(50, 50, 0, 100)
+                return ReelReading(None, None, 0, 100)
+
+        macro = self.make_macro(VanishingVision())
+        macro.cfg["reel"] = {"progress": {"full_fraction": .85}}
+        macro._t.update({"reel_timeout_seconds": 3, "reel_tick_seconds": .1})
+        macro.stats = {"catches": 0}
+        clock = [0.0]
+
+        def advance(seconds):
+            clock[0] += seconds
+
+        with patch.object(self.macro_module.time, "time", side_effect=lambda: clock[0]), \
+             patch.object(self.macro_module.time, "sleep", side_effect=advance):
+            macro._do_reel()
+        self.assertEqual(macro.stats["catches"], 0)
+        self.assertEqual(macro.state, self.macro_module.State.COOLDOWN)
+
 
 if __name__ == "__main__":
     unittest.main()

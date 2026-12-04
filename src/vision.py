@@ -292,24 +292,41 @@ class Vision:
         return ReelReading(target_x, control_x, left, right)
 
     def _control_bar(self, frame: np.ndarray, settings: dict):
-        """Find the long bright movable zone, joining it across the fish line."""
-        mask = self._mask(frame, settings["control_hsv_lower"],
-                          settings["control_hsv_upper"])
-        join_width = max(5, int(frame.shape[1] * 0.035))
-        mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE,
-                                np.ones((3, join_width), np.uint8))
-        contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL,
-                                       cv2.CHAIN_APPROX_SIMPLE)
-        candidates = []
-        for contour in contours:
-            x, y, width, height = cv2.boundingRect(contour)
-            if (y < frame.shape[0] * 0.35 or width < frame.shape[1] * 0.08 or
-                    height < 3 or width < height * 2.5):
+        """Find the movable zone, which changes from white to dark red."""
+        all_candidates = []
+        for lower_key, upper_key in (("control_hsv_lower", "control_hsv_upper"),
+                                     ("control_dark_hsv_lower", "control_dark_hsv_upper")):
+            if lower_key not in settings or upper_key not in settings:
                 continue
-            candidates.append((x, y, width, height))
-        if not candidates:
+            mask = self._mask(frame, settings[lower_key], settings[upper_key])
+            join_width = max(5, int(frame.shape[1] * 0.035))
+            mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE,
+                                    np.ones((3, join_width), np.uint8))
+            contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL,
+                                           cv2.CHAIN_APPROX_SIMPLE)
+            candidates = []
+            for contour in contours:
+                x, y, width, height = cv2.boundingRect(contour)
+                if (y < frame.shape[0] * 0.35 or width < frame.shape[1] * 0.08 or
+                        height < 3 or width < height * 2.5):
+                    continue
+                candidates.append((x, y, width, height))
+            # Prefer a white zone when present, but keep dark candidates for
+            # tracking after the game's failure state changes its color.
+            all_candidates.extend((rect, lower_key == "control_hsv_lower")
+                                  for rect in candidates)
+        if not all_candidates:
             return None
-        return max(candidates, key=lambda rect: rect[2] * rect[3])
+        previous = getattr(self, "_last_control_x", None)
+        if previous is not None:
+            nearby = [(rect, bright) for rect, bright in all_candidates
+                      if abs(rect[0] + rect[2] / 2 - previous) < frame.shape[1] * .20]
+            if nearby:
+                all_candidates = nearby
+        rect, _ = max(all_candidates,
+                      key=lambda item: (item[1], item[0][2] * item[0][3]))
+        self._last_control_x = rect[0] + rect[2] / 2
+        return rect
 
     def _fish_marker_x(self, frame: np.ndarray, settings: dict,
                        control: tuple, left_offset: int) -> Optional[float]:
