@@ -29,7 +29,7 @@
   },
 
   "reel": {
-    "comment": "Reeling minigame. Track the blue-gray fish line and the moving control zone, which can be white or dark red. Hold left-click to move right; release to move left.",
+    "comment": "Reeling minigame. Track the fish line and the large moving control bar. White means it overlaps the fish; dark red means it has missed. Hold left-click to move right; release to move left.",
     "region": { "x": 0.27, "y": 0.79, "w": 0.46, "h": 0.11 },
 
     "target_hsv_lower": [103, 55, 55],

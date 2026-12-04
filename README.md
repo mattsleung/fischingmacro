@@ -207,7 +207,7 @@ blocks fishing.
 | `shake.min_blob_area` | Ignore blobs smaller than this (kills noise). |
 | `reel.target_hsv_*` | Color of the narrow blue-gray fish line. |
 | `reel.control_hsv_*` | Color of the wide white control zone. |
-| `reel.control_dark_hsv_*` | Color of the same zone when it turns dark red during a failing reel. |
+| `reel.control_dark_hsv_*` | Color of the large moving bar when it is dark red and has missed the fish. |
 | `reel.deadzone_frac` | Width of the central zone where the macro uses short clicks to steady the bar. |
 | `reel.hold_bias` | Fraction of each central pulse spent holding (0..1, default 0.5). |
 | `reel.lookahead_seconds` | How far ahead to predict the bar's position before switching direction. |

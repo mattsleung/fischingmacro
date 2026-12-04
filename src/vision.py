@@ -29,6 +29,7 @@ class ReelReading:
     control_x: Optional[float]     # absolute screen x of the player marker
     region_left: int
     region_right: int
+    on_fish: Optional[bool] = None  # white/overlapping; dark red means a miss
 
     @property
     def valid(self) -> bool:
@@ -283,17 +284,19 @@ class Vision:
         box = self._region_box(region)
         left = box["left"]
         right = box["left"] + box["width"]
-        control = self._control_bar(frame, r)
-        if control is None:
+        detection = self._control_bar(frame, r)
+        if detection is None:
             return ReelReading(None, None, left, right)
+        control, on_fish = detection
         x, y, width, height = control
         control_x = left + x + width / 2
         target_x = self._fish_marker_x(frame, r, control, left)
-        return ReelReading(target_x, control_x, left, right)
+        return ReelReading(target_x, control_x, left, right, on_fish)
 
     def _control_bar(self, frame: np.ndarray, settings: dict):
-        """Find the movable zone, which changes from white to dark red."""
+        """Find the large movable zone; dark red means it missed the fish."""
         all_candidates = []
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         for lower_key, upper_key in (("control_hsv_lower", "control_hsv_upper"),
                                      ("control_dark_hsv_lower", "control_dark_hsv_upper")):
             if lower_key not in settings or upper_key not in settings:
@@ -310,6 +313,11 @@ class Vision:
                 if (y < frame.shape[0] * 0.35 or width < frame.shape[1] * 0.08 or
                         height < 3 or width < height * 2.5):
                     continue
+                # The dark track itself can acquire a reddish tint. The
+                # movable red zone is visibly brighter than that track.
+                if lower_key == "control_dark_hsv_lower" and \
+                        np.median(gray[y:y + height, x:x + width]) < 38:
+                    continue
                 candidates.append((x, y, width, height))
             # Prefer a white zone when present, but keep dark candidates for
             # tracking after the game's failure state changes its color.
@@ -323,10 +331,10 @@ class Vision:
                       if abs(rect[0] + rect[2] / 2 - previous) < frame.shape[1] * .20]
             if nearby:
                 all_candidates = nearby
-        rect, _ = max(all_candidates,
-                      key=lambda item: (item[1], item[0][2] * item[0][3]))
+        rect, on_fish = max(all_candidates,
+                            key=lambda item: (item[1], item[0][2] * item[0][3]))
         self._last_control_x = rect[0] + rect[2] / 2
-        return rect
+        return rect, on_fish
 
     def _fish_marker_x(self, frame: np.ndarray, settings: dict,
                        control: tuple, left_offset: int) -> Optional[float]:

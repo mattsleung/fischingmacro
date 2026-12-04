@@ -74,6 +74,7 @@ class VisionTests(unittest.TestCase):
         self.assertTrue(reading.valid)
         self.assertAlmostEqual(reading.control_x, 185, delta=2)
         self.assertAlmostEqual(reading.target_x, 198, delta=2)
+        self.assertTrue(reading.on_fish)
 
     def test_reel_tracks_dark_control_zone_after_white_zone(self):
         self.config["reel"]["region"] = {"x": 0, "y": 0, "w": 1, "h": 1}
@@ -88,6 +89,21 @@ class VisionTests(unittest.TestCase):
         reading = self.vision.read_reel()
         self.assertTrue(reading.valid)
         self.assertAlmostEqual(reading.control_x, 185, delta=2)
+        self.assertFalse(reading.on_fish)
+
+    def test_missed_fish_requires_full_hold_toward_fish(self):
+        self.config["reel"]["region"] = {"x": 0, "y": 0, "w": 1, "h": 1}
+        frame = np.full((400, 400, 3), (85, 75, 90), dtype=np.uint8)
+        cv2.rectangle(frame, (40, 300), (360, 326), (26, 22, 27), -1)
+        cv2.rectangle(frame, (70, 301), (190, 325), (37, 41, 74), -1)
+        cv2.rectangle(frame, (325, 290), (331, 332), (79, 65, 57), -1)
+        self.vision.grab = lambda region: frame
+        reading = self.vision.read_reel()
+        self.assertTrue(reading.valid)
+        self.assertFalse(reading.on_fish)
+        self.assertAlmostEqual(reading.control_x, 130, delta=2)
+        self.assertAlmostEqual(reading.target_x, 328, delta=2)
+        self.assertTrue(ReelController().decide(reading, 0.0))
 
     def test_reel_rejects_missing_marker(self):
         self.config["reel"]["region"] = {"x": 0, "y": 0, "w": 1, "h": 1}
