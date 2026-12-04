@@ -122,7 +122,8 @@ where you installed `requirements.txt`. On the Apple Silicon setup described in
 
 Click the button, then focus Roblox during the three-second countdown. The
 window makes one cast and returns to idle. It never starts shake or reel
-automation. You can click the button again for another single cast.
+automation. Close any running autopilot first. You can click the button again
+for another single cast.
 
 `timings.perfect_cast_hold_seconds` in `config.json` sets how long the mouse is
 held; its initial value is 0.35 seconds. This is a timed cast, so a **Perfect**

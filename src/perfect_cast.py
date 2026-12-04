@@ -45,6 +45,8 @@ def main() -> None:
     status = tk.StringVar(value="Press the button, then focus Roblox during the countdown.")
     tk.Label(root, text="One cast only — no shaking or reeling", padx=20,
              pady=10).pack()
+    tk.Label(root, text="Perfect timing must be calibrated on your Mac.",
+             padx=20).pack()
     tk.Label(root, textvariable=status, padx=20, pady=8,
              wraplength=360).pack()
 
