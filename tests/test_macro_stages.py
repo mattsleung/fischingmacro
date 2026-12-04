@@ -86,6 +86,33 @@ class StageTests(unittest.TestCase):
         macro.state = self.macro_module.State.SHAKE
         return macro
 
+    def test_f7_casts_once_then_returns_to_idle(self):
+        macro = self.make_macro(FakeVision(reel_after=999))
+        macro.vision.mon = {"left": 0, "top": 0, "width": 100, "height": 100}
+        macro.cfg["hotkeys"] = {"perfect_cast_once": "f7", "start_stop": "f8",
+                                 "quit": "f9"}
+        macro.alive = True
+        macro.stats = {"casts": 0}
+        macro._one_cast_pending = False
+        macro._one_cast_active = False
+        macro._one_cast_key_down = False
+        key = types.SimpleNamespace(name="f7")
+
+        macro._on_key(key)
+        macro._on_key(key)  # key repeat must not queue another cast
+        self.assertTrue(macro._one_cast_pending)
+        self.assertFalse(macro.running)
+        with patch.object(self.macro_module, "cast_once") as one_cast, \
+             patch.object(macro, "_do_shake", side_effect=AssertionError("shake started")), \
+             patch.object(macro, "_do_reel", side_effect=AssertionError("reel started")):
+            macro._do_one_cast()
+        one_cast.assert_called_once_with(macro.cfg, macro.input, macro.vision.mon)
+        self.assertEqual(macro.state, self.macro_module.State.IDLE)
+        self.assertFalse(macro.running)
+        self.assertEqual(macro.stats["casts"], 1)
+        macro._on_release(key)
+        self.assertFalse(macro._one_cast_key_down)
+
     def test_fast_rod_can_skip_shake_and_enter_reel(self):
         macro = self.make_macro(FakeVision(reel_after=1))
         macro._do_shake()

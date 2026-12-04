@@ -38,6 +38,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from hf_client import HuggingFaceBrain          # noqa: E402
 from input_controller import InputController  # noqa: E402
+from perfect_cast import cast_once            # noqa: E402
 from paths import resolve_config_path, setup_logging  # noqa: E402
 from vision import ReelController, Vision     # noqa: E402
 
@@ -66,6 +67,9 @@ class FischMacro:
         self.running = False           # is the autopilot actively fishing?
         self.alive = True              # is the program itself alive?
         self.state = State.IDLE
+        self._one_cast_pending = False
+        self._one_cast_active = False
+        self._one_cast_key_down = False
 
         self.stats = {"casts": 0, "catches": 0, "good": 0, "start": time.time()}
         self._t = self.cfg["timings"]
@@ -77,12 +81,24 @@ class FischMacro:
         if name is None:
             return
         name = name.lower()
-        if name == self.cfg["hotkeys"]["start_stop"]:
+        if name == self.cfg["hotkeys"].get("perfect_cast_once", "f7"):
+            if not self._one_cast_key_down:
+                self._one_cast_key_down = True
+                self.request_one_cast()
+        elif name == self.cfg["hotkeys"]["start_stop"]:
             self.toggle()
         elif name == self.cfg["hotkeys"]["quit"]:
             self.shutdown()
 
+    def _on_release(self, key) -> None:
+        name = getattr(key, "name", None) or getattr(key, "char", None)
+        if name and name.lower() == self.cfg["hotkeys"].get("perfect_cast_once", "f7"):
+            self._one_cast_key_down = False
+
     def toggle(self) -> None:
+        if self._one_cast_pending or self._one_cast_active:
+            print("[CAST] One-time cast is in progress; wait for it to finish.")
+            return
         self.running = not self.running
         if self.running:
             self.state = State.CAST
@@ -91,6 +107,30 @@ class FischMacro:
             self.input.cleanup()
             self.state = State.IDLE
             print("\n[⏸] Autopilot OFF — idle. (press F8 to resume)")
+
+    def request_one_cast(self) -> None:
+        if self._one_cast_pending or self._one_cast_active or not self.alive:
+            return
+        self.running = False
+        self.input.cleanup()
+        self.state = State.IDLE
+        self._one_cast_pending = True
+        print("\n[CAST] One cast requested. Full fishing loop is off.")
+
+    def _do_one_cast(self) -> None:
+        self._one_cast_pending = False
+        self._one_cast_active = True
+        try:
+            cast_once(self.cfg, self.input, self.vision.mon)
+            self.stats["casts"] += 1
+            print("[CAST] One cast complete. Idle; no shaking or reeling.")
+        except Exception as exc:
+            print(f"[CAST] One cast failed: {exc}")
+        finally:
+            self.input.cleanup()
+            self.running = False
+            self.state = State.IDLE
+            self._one_cast_active = False
 
     def shutdown(self) -> None:
         print("\n[✗] Quitting…")
@@ -101,11 +141,15 @@ class FischMacro:
     # ---- main loop ------------------------------------------------------
     def run(self) -> None:
         self._print_banner()
-        listener = keyboard.Listener(on_press=self._on_key)
+        listener = keyboard.Listener(on_press=self._on_key,
+                                     on_release=self._on_release)
         listener.start()
 
         try:
             while self.alive:
+                if self._one_cast_pending:
+                    self._do_one_cast()
+                    continue
                 if not self.running:
                     time.sleep(0.05)
                     continue
@@ -140,6 +184,9 @@ class FischMacro:
         self.input.hold_left()
         self._sleep_interruptible(self._t["cast_hold_seconds"])
         self.input.release_left()
+        if not self.running:
+            self.state = State.IDLE
+            return
         self.stats["casts"] += 1
         self.state = State.WAIT_BITE
 
@@ -311,6 +358,7 @@ class FischMacro:
                  else "off (keeping every catch)")
         print(f"  Catch brain   : {brain}")
         print(f"  Start / Stop  : {sk}")
+        print(f"  Cast once     : {self.cfg['hotkeys'].get('perfect_cast_once', 'f7').upper()}")
         print(f"  Quit          : {qk}")
         print("-" * 58)
         print("  Focus the Roblox window, then press START.")

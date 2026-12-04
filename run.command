@@ -19,6 +19,6 @@ else
 fi
 
 echo
-echo "Starting macro. Focus the Roblox window, then press F8 to fish, F9 to quit."
+echo "Starting macro. Focus Roblox: F7 casts once, F8 starts/stops fishing, F9 quits."
 echo
 python src/macro.py

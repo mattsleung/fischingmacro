@@ -104,12 +104,21 @@ dist/FischMacro.app      dist/FischCalibrate.app        (macOS)
 ### Hotkeys
 | Key | Action |
 |-----|--------|
+| **F7** | Cast once, then return to idle without shaking or reeling |
 | **F8** | Start / stop the autopilot |
 | **F9** | Quit the program |
 
 *(Change these in `config.json` under `"hotkeys"`.)*
 
 ### One cast without the fishing automation
+
+In the regular macro, focus Roblox and press **Fn+F7** on a Mac to cast once.
+The macro then returns to idle. **Fn+F8** still starts the full fishing loop.
+This one-time cast uses `timings.perfect_cast_hold_seconds` in `config.json`.
+The initial value is 0.35 seconds; a **Perfect** rating is not guaranteed until
+the timing is calibrated against your game's cast meter.
+
+The separate button window is also available if you prefer a clickable button:
 
 To open the separate **Perfect Cast (once)** button, run
 `python src/perfect_cast.py` from the project folder using the Python environment
@@ -125,11 +134,7 @@ window makes one cast and returns to idle. It never starts shake or reel
 automation. Close any running autopilot first. You can click the button again
 for another single cast.
 
-`timings.perfect_cast_hold_seconds` in `config.json` sets how long the mouse is
-held; its initial value is 0.35 seconds. This is a timed cast, so a **Perfect**
-rating is not guaranteed until that timing is calibrated against your game's
-cast meter. If the window says Tkinter is unavailable, use a Python build with
-Tk support.
+If the window says Tkinter is unavailable, use a Python build with Tk support.
 
 ---
 

@@ -1,6 +1,7 @@
 {
   "monitor": 1,
   "hotkeys": {
+    "perfect_cast_once": "f7",
     "start_stop": "f8",
     "quit": "f9"
   },
