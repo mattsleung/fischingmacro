@@ -109,6 +109,27 @@ dist/FischMacro.app      dist/FischCalibrate.app        (macOS)
 
 *(Change these in `config.json` under `"hotkeys"`.)*
 
+### One cast without the fishing automation
+
+To open the separate **Perfect Cast (once)** button, run
+`python src/perfect_cast.py` from the project folder using the Python environment
+where you installed `requirements.txt`. On the Apple Silicon setup described in
+`docs/MAC_SETUP.md`, the command is:
+
+```bash
+.venv-mac314/bin/python src/perfect_cast.py
+```
+
+Click the button, then focus Roblox during the three-second countdown. The
+window makes one cast and returns to idle. It never starts shake or reel
+automation. You can click the button again for another single cast.
+
+`timings.perfect_cast_hold_seconds` in `config.json` sets how long the mouse is
+held; its initial value is 0.35 seconds. This is a timed cast, so a **Perfect**
+rating is not guaranteed until that timing is calibrated against your game's
+cast meter. If the window says Tkinter is unavailable, use a Python build with
+Tk support.
+
 ---
 
 ## Calibration (2 minutes — highly recommended)

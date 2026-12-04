@@ -1,0 +1,58 @@
+"""The one-shot cast cannot enter the macro's shake or reel stages."""
+
+import json
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+from perfect_cast import cast_once
+
+
+class FakeInput:
+    def __init__(self):
+        self.actions = []
+
+    def move(self, x, y):
+        self.actions.append(("move", x, y))
+
+    def hold_left(self):
+        self.actions.append("hold")
+
+    def release_left(self):
+        self.actions.append("release")
+
+
+class PerfectCastTests(unittest.TestCase):
+    def setUp(self):
+        self.config = json.loads((ROOT / "config.json").read_text())
+        self.monitor = {"left": 100, "top": 200, "width": 1000, "height": 800}
+
+    def test_exactly_one_cast_and_no_other_input(self):
+        device = FakeInput()
+        delays = []
+        cast_once(self.config, device, self.monitor, sleep=delays.append)
+        self.assertEqual(device.actions, [("move", 600, 680), "hold", "release"])
+        self.assertEqual(delays, [0.35])
+
+    def test_releases_mouse_if_sleep_fails(self):
+        device = FakeInput()
+
+        def fail(_):
+            raise RuntimeError("interrupted")
+
+        with self.assertRaisesRegex(RuntimeError, "interrupted"):
+            cast_once(self.config, device, self.monitor, sleep=fail)
+        self.assertEqual(device.actions[-1], "release")
+
+    def test_rejects_unreasonable_hold_time_before_input(self):
+        self.config["timings"]["perfect_cast_hold_seconds"] = -1
+        device = FakeInput()
+        with self.assertRaises(ValueError):
+            cast_once(self.config, device, self.monitor)
+        self.assertEqual(device.actions, [])
+
+
+if __name__ == "__main__":
+    unittest.main()
