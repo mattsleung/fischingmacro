@@ -8,8 +8,8 @@
   "timings": {
     "cast_hold_seconds": 0.35,
     "perfect_cast_hold_seconds": 0.35,
-    "perfect_cast_max_hold_seconds": 1.5,
-    "perfect_cast_target_fill": 0.97,
+    "perfect_cast_max_hold_seconds": 4.5,
+    "perfect_cast_target_fill": 0.995,
     "wait_after_cast_seconds": 1.0,
     "shake_scan_timeout_seconds": 45.0,
     "reel_timeout_seconds": 30.0,
@@ -26,8 +26,9 @@
   },
 
   "perfect_cast": {
-    "comment": "One-shot cast window only. Countdown gives you time to refocus Roblox; hold time needs calibration for a Perfect result.",
-    "focus_delay_seconds": 3
+    "comment": "The one-shot window uses the countdown; Fn+F7 reads result text above the character when Tesseract is installed.",
+    "focus_delay_seconds": 3,
+    "result_region": { "x": 0.44, "y": 0.38, "w": 0.14, "h": 0.05 }
   },
 
   "shake": {

@@ -29,7 +29,9 @@ import os
 import sys
 import threading
 import time
+from datetime import datetime, timezone
 from enum import Enum, auto
+from pathlib import Path
 
 from pynput import keyboard
 
@@ -37,6 +39,7 @@ from pynput import keyboard
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from hf_client import HuggingFaceBrain          # noqa: E402
+from cast_feedback import adjusted_guess, append_history, recognize_result  # noqa: E402
 from input_controller import InputController  # noqa: E402
 from perfect_cast import cast_at_meter_target   # noqa: E402
 from paths import resolve_config_path, setup_logging  # noqa: E402
@@ -74,6 +77,21 @@ class FischMacro:
         self.stats = {"casts": 0, "catches": 0, "good": 0, "start": time.time()}
         self._t = self.cfg["timings"]
         self._debug = self.cfg.get("debug", {})
+        self._cast_feedback_dir = Path(config_path).parent
+        self._cast_direction = -1
+        self._cast_pass = 1
+        self._last_cast_result = None
+        tuning_path = self._cast_feedback_dir / "cast_tuning.json"
+        try:
+            tuning = json.loads(tuning_path.read_text(encoding="utf-8"))
+            target = float(tuning["target_fill"])
+            if .97 <= target <= .995:
+                self.cfg["timings"]["perfect_cast_target_fill"] = target
+            self._cast_direction = 1 if tuning.get("direction") == 1 else -1
+            self._cast_pass = 2 if tuning.get("pass_number") == 2 else 1
+            self._last_cast_result = tuning.get("last_result")
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
 
     # ---- hotkeys --------------------------------------------------------
     def _on_key(self, key) -> None:
@@ -122,14 +140,83 @@ class FischMacro:
         self._one_cast_active = True
         try:
             self.vision._cast_meter_x = None
-            found_target = cast_at_meter_target(self.cfg, self.input,
+            started = time.monotonic()
+            samples = []
+
+            def read_fill():
+                before = time.monotonic()
+                fill = self.vision.read_cast_meter_fill()
+                samples.append({"time_ms": round((time.monotonic() - started) * 1000),
+                                "read_ms": round((time.monotonic() - before) * 1000, 2),
+                                "fill": None if fill is None else round(fill, 3)})
+                return fill
+
+            target = float(self.cfg["timings"]["perfect_cast_target_fill"])
+            requested_pass = getattr(self, "_cast_pass", 1)
+            release_pass = cast_at_meter_target(self.cfg, self.input,
                                             self.vision.mon,
-                                            self.vision.read_cast_meter_fill)
+                                            read_fill, pass_number=requested_pass)
+            found_target = bool(release_pass)
+            release_ms = round((time.monotonic() - started) * 1000)
             self.stats["casts"] += 1
             if found_target:
-                print("[CAST] Released at the green meter top. Idle; no shaking or reeling.")
+                print(f"[CAST] Released on meter pass {release_pass}. Idle; no shaking or reeling.")
             else:
-                print("[CAST] Green meter target not found before timeout. Released safely; result unconfirmed.")
+                print("[CAST] Meter target missed after two passes or time limit. Released safely.")
+            result = None
+            raw_text = ""
+            result_seen_ms = None
+            ocr_attempts = []
+            region = self.cfg.get("perfect_cast", {}).get("result_region")
+            if region and hasattr(self.vision, "capture_png"):
+                for _ in range(8):
+                    time.sleep(.15)
+                    before = time.monotonic()
+                    result, raw_text = recognize_result(self.vision.capture_png(region))
+                    ocr_attempts.append({"time_ms": round((time.monotonic() - started) * 1000),
+                                         "read_ms": round((time.monotonic() - before) * 1000, 2),
+                                         "text": raw_text, "result": result})
+                    if result or raw_text == "tesseract unavailable":
+                        if result:
+                            result_seen_ms = ocr_attempts[-1]["time_ms"]
+                        break
+            print(f"[CAST] Result: {result or 'unconfirmed'}; hold {release_ms} ms; "
+                  f"meter reads {len(samples)}; target {target:.3f}; pass {release_pass or 'none'}.")
+            if not result:
+                print(f"[CAST] Result reason: {raw_text or 'no readable result label in the configured area'}.")
+            next_target = target
+            next_pass = requested_pass
+            if found_target and result:
+                next_target, next_pass, self._cast_direction = adjusted_guess(
+                    target, int(release_pass), result, self._last_cast_result,
+                    self._cast_direction)
+                self._cast_pass = next_pass
+                self._last_cast_result = result
+                self.cfg["timings"]["perfect_cast_target_fill"] = next_target
+            record = {"at_utc": datetime.now(timezone.utc).isoformat(),
+                      "result": result or "unconfirmed", "ocr_text": raw_text,
+                      "hold_ms": release_ms, "meter_reads": len(samples),
+                      "result_seen_ms": result_seen_ms,
+                      "ocr_attempts": ocr_attempts,
+                      "first_meter_ms": next((s["time_ms"] for s in samples
+                                              if s["fill"] is not None), None),
+                      "release_fill": next((s["fill"] for s in reversed(samples)
+                                            if s["fill"] is not None), None),
+                      "target_fill": target, "next_target_fill": next_target,
+                      "requested_pass": requested_pass, "release_pass": release_pass,
+                      "next_pass_number": next_pass,
+                      "target_reached": found_target, "samples": samples}
+            if hasattr(self, "_cast_feedback_dir"):
+                try:
+                    append_history(self._cast_feedback_dir / "cast_history.jsonl", record)
+                    (self._cast_feedback_dir / "cast_tuning.json").write_text(
+                        json.dumps({"target_fill": next_target,
+                                    "pass_number": next_pass,
+                                    "direction": self._cast_direction,
+                                    "last_result": self._last_cast_result}, indent=2),
+                        encoding="utf-8")
+                except OSError as exc:
+                    print(f"[CAST] Could not write cast history: {exc}")
         except Exception as exc:
             print(f"[CAST] One cast failed: {exc}")
         finally:

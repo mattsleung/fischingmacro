@@ -57,10 +57,10 @@ class PerfectCastTests(unittest.TestCase):
         device = FakeInput()
         clock = [0.0]
         readings = []
-        fills = iter([None, .2, .4, .6, .8, .92, .96, .98])
+        fills = iter([None, .2, .4, .6, .8, .92, .96, 1.0])
 
         def read_fill():
-            value = next(fills, .98)
+            value = next(fills, 1.0)
             readings.append(value)
             return value
 
@@ -70,8 +70,8 @@ class PerfectCastTests(unittest.TestCase):
         found = cast_at_meter_target(self.config, device, self.monitor,
                                    read_fill,
                                    now=lambda: clock[0], sleep=advance)
-        self.assertTrue(found)
-        self.assertEqual(readings[-2:], [.96, .98])
+        self.assertEqual(found, 1)
+        self.assertEqual(readings[-2:], [.96, 1.0])
         self.assertEqual(device.actions, [("move", 600, 680), "hold", "release"])
 
     def test_visual_peak_timeout_releases_safely(self):
@@ -85,6 +85,55 @@ class PerfectCastTests(unittest.TestCase):
         found = cast_at_meter_target(self.config, device, self.monitor,
                                    lambda: None, now=lambda: clock[0],
                                    sleep=advance)
+        self.assertFalse(found)
+        self.assertEqual(device.actions[-1], "release")
+
+    def test_second_pass_waits_for_reset_and_next_rise(self):
+        device = FakeInput()
+        clock = [0.0]
+        readings = []
+        fills = iter([.2, .5, .9, 1.0, .9, .68, .5, .8, .96, 1.0])
+
+        def read_fill():
+            fill = next(fills)
+            readings.append(fill)
+            return fill
+
+        def advance(seconds):
+            clock[0] += seconds
+
+        found = cast_at_meter_target(self.config, device, self.monitor,
+                                     read_fill, pass_number=2,
+                                     now=lambda: clock[0], sleep=advance)
+        self.assertEqual(found, 2)
+        self.assertEqual(readings, [.2, .5, .9, 1.0, .9, .68, .5, .8, .96, 1.0])
+        self.assertEqual(device.actions[-1], "release")
+
+    def test_near_top_first_pass_waits_for_second_rise(self):
+        device = FakeInput()
+        clock = [0.0]
+        fills = iter([.3, .9, .98, .7, .6, .8, 1.0])
+        readings = []
+
+        def read_fill():
+            value = next(fills)
+            readings.append(value)
+            return value
+
+        found = cast_at_meter_target(self.config, device, self.monitor,
+                                     read_fill, now=lambda: clock[0],
+                                     sleep=lambda seconds: clock.__setitem__(0, clock[0] + seconds))
+        self.assertEqual(found, 2)
+        self.assertEqual(readings[-1], 1.0)
+
+    def test_never_waits_past_two_missed_passes(self):
+        device = FakeInput()
+        clock = [0.0]
+        fills = iter([.85, .95, .6, .85, .95, .6])
+        found = cast_at_meter_target(self.config, device, self.monitor,
+                                     lambda: next(fills), pass_number=2,
+                                     now=lambda: clock[0],
+                                     sleep=lambda seconds: clock.__setitem__(0, clock[0] + seconds))
         self.assertFalse(found)
         self.assertEqual(device.actions[-1], "release")
 

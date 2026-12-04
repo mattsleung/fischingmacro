@@ -1,7 +1,9 @@
 # 🎣 Fisch AI Macro
 
-**Update 1.1 (Mac test build):** Fn+F7 now releases as soon as the white
-cast-meter fill reaches the green top. Live Perfect results still need testing.
+**Update 1.2 (Mac test build):** Fn+F7 now records meter readings and cast
+results and can try a second meter rise after a clearly rated miss. This build
+has been checked against the supplied recording and in automated tests. Live
+game behavior on macOS still needs your test.
 
 A hands-free **autopilot** for the Roblox game **Fisch**. It watches your screen with
 a lightweight local vision engine and plays the whole fishing loop for you — cast,
@@ -117,13 +119,37 @@ dist/FischMacro.app      dist/FischCalibrate.app        (macOS)
 
 In the regular macro, focus Roblox and press **Fn+F7** on a Mac to cast once.
 The macro then returns to idle. **Fn+F8** still starts the full fishing loop.
-Fn+F7 watches the vertical cast meter's **white fill** reach its green
-target and releases on the first matching screen frame. It releases safely after
-`timings.perfect_cast_max_hold_seconds` if the target is not seen. The meter
-region, bottom position, and target fill are adjustable in
-`config.json`. Public macro guides describe this as a visual timing problem;
-they also warn that rod, screen layout, and input delay may require calibration.
-A **Perfect** rating still needs a live Mac test.
+Fn+F7 watches the vertical cast meter's **white fill** rise toward its green
+top. It starts with a 99.5% target and releases on the first matching screen
+frame. If the fill gets close but falls before that target, it watches for one
+more rise. If a clearly read result from an earlier cast was not **Perfect**,
+the next cast also tries the second rise. It will not wait for a third rise,
+and releases safely after `timings.perfect_cast_max_hold_seconds` (4.5 seconds
+by default). The meter region, bottom position, and target fill are adjustable
+in `config.json`. These settings still need a live Mac test with your rod and
+screen layout.
+
+With Tesseract installed, Fn+F7 reads the yellow result text above your
+character after release. On a Mac with Homebrew, install it with:
+
+```bash
+brew install tesseract
+```
+
+If Tesseract is missing or the label is unclear, the result is **unconfirmed**
+and the next guess stays the same. A recognized non-Perfect result causes one
+small experiment on the next cast. The macro first tries a second meter pass,
+then adjusts the fill target by 1% within safe bounds based on later ratings.
+Because the label does not say whether the release was early or late, this
+learning process cannot promise a Perfect cast.
+
+Each Fn+F7 cast appends a line to `cast_history.jsonl` in the project folder.
+The line records the result and raw text, approximate hold time, every meter
+fill and read time, OCR read times, and which pass was used. The next guess is
+saved in `cast_tuning.json` beside it. Both files stay on your Mac; they are
+ignored by Git. To start again from the defaults, quit the macro and delete
+`cast_tuning.json`. The separate cast button below still uses its fixed hold
+time; it does not use these measurements.
 
 The separate button window is also available if you prefer a clickable button:
 

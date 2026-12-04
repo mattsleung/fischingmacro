@@ -204,8 +204,9 @@ class Vision:
         previous_x = getattr(self, "_cast_meter_x", None)
         if previous_x is not None:
             nearby = [c for c in candidates if abs(c[0] + c[2] / 2 - previous_x) < 25]
-            if nearby:
-                candidates = nearby
+            if not nearby:
+                return None
+            candidates = nearby
         x, y, w, h = max(candidates, key=lambda c: c[2] * c[3])
         self._cast_meter_x = x + w / 2
         self._cast_meter_tip_y = self._region_box(region)["top"] + y
@@ -227,8 +228,9 @@ class Vision:
         if bottom - top < 40 or not 0 <= x < frame.shape[1]:
             return None
         hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
-        column = hsv[top:bottom, x]
-        bright = (column[:, 1] < 25) & (column[:, 2] >= 180)
+        columns = hsv[top:bottom, max(0, x - 1):min(frame.shape[1], x + 2)]
+        bright = np.mean((columns[:, :, 1] < 25) &
+                         (columns[:, :, 2] >= 180), axis=1) >= .5
         # Follow the low-saturation white segment upward to the green cap.
         if bright[-12:].mean() < .7:
             return None

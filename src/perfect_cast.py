@@ -28,9 +28,10 @@ def cast_once(config: dict, input_device, monitor: dict,
 
 def cast_at_meter_target(config: dict, input_device, monitor: dict,
                          read_fill: Callable[[], float | None],
+                       pass_number: int = 1,
                        now: Callable[[], float] = time.monotonic,
-                       sleep: Callable[[float], None] = time.sleep) -> bool:
-    """Release immediately when white fill reaches the green top."""
+                       sleep: Callable[[float], None] = time.sleep) -> int:
+    """Return the release pass (1 or 2), or 0 when the target was not reached."""
     cast = config["cast"]
     limit = float(config["timings"].get("perfect_cast_max_hold_seconds", 1.5))
     target = float(config["timings"].get("perfect_cast_target_fill", .97))
@@ -38,18 +39,30 @@ def cast_at_meter_target(config: dict, input_device, monitor: dict,
         raise ValueError("Perfect cast maximum hold must be between 0.2 and 5 seconds.")
     if not .9 <= target <= 1.0:
         raise ValueError("Cast target must be between 0.9 and 1.0.")
+    if pass_number not in (1, 2):
+        raise ValueError("Cast pass must be 1 or 2.")
     x = int(monitor["left"] + float(cast["click_x_frac"]) * monitor["width"])
     y = int(monitor["top"] + float(cast["click_y_frac"]) * monitor["height"])
     input_device.move(x, y)
     start = now()
+    pass_high = False
+    passes_completed = 0
     try:
         input_device.hold_left()
         while now() - start < limit:
             fill = read_fill()
-            if fill is not None and fill >= target:
-                return True
+            if fill is not None:
+                if fill >= .85:
+                    pass_high = True
+                if pass_high and fill < .70:
+                    pass_high = False
+                    passes_completed += 1
+                    if passes_completed >= 2:
+                        return 0
+                if fill >= target and (pass_number == 1 or passes_completed >= 1):
+                    return passes_completed + 1
             sleep(.005)
-        return False
+        return 0
     finally:
         input_device.release_left()
 

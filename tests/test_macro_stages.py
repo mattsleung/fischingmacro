@@ -1,7 +1,9 @@
 """State transitions tested without a screen, keyboard hook, or mouse input."""
 
 import importlib.util
+import json
 import sys
+import tempfile
 import types
 import unittest
 from pathlib import Path
@@ -92,6 +94,7 @@ class StageTests(unittest.TestCase):
         macro.vision.read_cast_meter_fill = lambda: .5
         macro.cfg["hotkeys"] = {"perfect_cast_once": "f7", "start_stop": "f8",
                                  "quit": "f9"}
+        macro.cfg["timings"] = {"perfect_cast_target_fill": .97}
         macro.alive = True
         macro.stats = {"casts": 0}
         macro._one_cast_pending = False
@@ -103,17 +106,54 @@ class StageTests(unittest.TestCase):
         macro._on_key(key)  # key repeat must not queue another cast
         self.assertTrue(macro._one_cast_pending)
         self.assertFalse(macro.running)
-        with patch.object(self.macro_module, "cast_at_meter_target", return_value=True) as one_cast, \
+        with patch.object(self.macro_module, "cast_at_meter_target", return_value=1) as one_cast, \
              patch.object(macro, "_do_shake", side_effect=AssertionError("shake started")), \
              patch.object(macro, "_do_reel", side_effect=AssertionError("reel started")):
             macro._do_one_cast()
-        one_cast.assert_called_once_with(macro.cfg, macro.input, macro.vision.mon,
-                                         macro.vision.read_cast_meter_fill)
+        one_cast.assert_called_once()
+        self.assertEqual(one_cast.call_args.args[:3],
+                         (macro.cfg, macro.input, macro.vision.mon))
+        self.assertTrue(callable(one_cast.call_args.args[3]))
         self.assertEqual(macro.state, self.macro_module.State.IDLE)
         self.assertFalse(macro.running)
         self.assertEqual(macro.stats["casts"], 1)
         macro._on_release(key)
         self.assertFalse(macro._one_cast_key_down)
+
+    def test_cast_records_rating_and_tries_second_pass_next_time(self):
+        macro = self.make_macro(FakeVision(reel_after=999))
+        macro.vision.mon = {"left": 0, "top": 0, "width": 100, "height": 100}
+        macro.vision.read_cast_meter_fill = lambda: .995
+        macro.vision.capture_png = lambda region: b"frame"
+        macro.cfg = {"timings": {"perfect_cast_target_fill": .995},
+                     "perfect_cast": {"result_region": {"x": .4}}}
+        macro.stats = {"casts": 0}
+        macro._one_cast_active = False
+        macro._one_cast_pending = True
+        macro._cast_pass = 1
+        macro._cast_direction = -1
+        macro._last_cast_result = None
+        with tempfile.TemporaryDirectory() as directory:
+            macro._cast_feedback_dir = Path(directory)
+
+            def cast_once(_config, _input, _monitor, read_fill, pass_number):
+                self.assertEqual(pass_number, 1)
+                read_fill()
+                return 1
+
+            with patch.object(self.macro_module, "cast_at_meter_target", side_effect=cast_once), \
+                 patch.object(self.macro_module, "recognize_result", return_value=("Fine", "Fine.")), \
+                 patch.object(self.macro_module.time, "sleep"):
+                macro._do_one_cast()
+
+            record = json.loads((Path(directory) / "cast_history.jsonl").read_text())
+            tuning = json.loads((Path(directory) / "cast_tuning.json").read_text())
+            self.assertEqual(record["result"], "Fine")
+            self.assertEqual(record["meter_reads"], 1)
+            self.assertEqual(record["next_pass_number"], 2)
+            self.assertIsNotNone(record["result_seen_ms"])
+            self.assertEqual(tuning["pass_number"], 2)
+            self.assertEqual(macro.state, self.macro_module.State.IDLE)
 
     def test_fast_rod_can_skip_shake_and_enter_reel(self):
         macro = self.make_macro(FakeVision(reel_after=1))
