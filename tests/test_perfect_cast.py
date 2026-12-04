@@ -7,7 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
-from perfect_cast import cast_at_meter_peak, cast_once
+from perfect_cast import cast_at_meter_target, cast_once
 
 
 class FakeInput:
@@ -53,16 +53,16 @@ class PerfectCastTests(unittest.TestCase):
             cast_once(self.config, device, self.monitor)
         self.assertEqual(device.actions, [])
 
-    def test_visual_peak_releases_after_tip_reaches_top(self):
+    def test_visual_fill_releases_at_green_target(self):
         device = FakeInput()
         clock = [0.0]
-        tips = iter([None, 70, 70, 70, 65, 60, 55, 50, 50, 50, 50, 51])
+        fills = iter([None, .2, .4, .6, .8, .92, .96])
 
         def advance(seconds):
             clock[0] += seconds
 
-        found = cast_at_meter_peak(self.config, device, self.monitor,
-                                   lambda: next(tips, 51),
+        found = cast_at_meter_target(self.config, device, self.monitor,
+                                   lambda: next(fills, .96),
                                    now=lambda: clock[0], sleep=advance)
         self.assertTrue(found)
         self.assertEqual(device.actions, [("move", 600, 680), "hold", "release"])
@@ -75,11 +75,25 @@ class PerfectCastTests(unittest.TestCase):
         def advance(seconds):
             clock[0] += seconds
 
-        found = cast_at_meter_peak(self.config, device, self.monitor,
+        found = cast_at_meter_target(self.config, device, self.monitor,
                                    lambda: None, now=lambda: clock[0],
                                    sleep=advance)
         self.assertFalse(found)
         self.assertEqual(device.actions[-1], "release")
+
+    def test_falling_fill_does_not_claim_perfect(self):
+        device = FakeInput()
+        clock = [0.0]
+        self.config["timings"]["perfect_cast_max_hold_seconds"] = .2
+        fills = iter([.9, .8, .7, .6])
+
+        def advance(seconds):
+            clock[0] += seconds
+
+        found = cast_at_meter_target(self.config, device, self.monitor,
+                                     lambda: next(fills, None),
+                                     now=lambda: clock[0], sleep=advance)
+        self.assertFalse(found)
 
 
 if __name__ == "__main__":

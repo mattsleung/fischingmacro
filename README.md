@@ -114,12 +114,13 @@ dist/FischMacro.app      dist/FischCalibrate.app        (macOS)
 
 In the regular macro, focus Roblox and press **Fn+F7** on a Mac to cast once.
 The macro then returns to idle. **Fn+F8** still starts the full fishing loop.
-Fn+F7 watches the green cap of the vertical cast meter and releases when it
-reaches its visible high point. It releases safely after
-`timings.perfect_cast_max_hold_seconds` if it cannot see the meter. The meter
-region can be adjusted with `cast.meter_region` in `config.json`. A **Perfect**
-rating still needs a live Mac test; the supplied recording showed a "Good"
-result, and detection may need calibration for other screen layouts.
+Fn+F7 watches the vertical cast meter's **white fill** approach its green
+target and releases with a configurable timing lead. It releases safely after
+`timings.perfect_cast_max_hold_seconds` if the target is not seen. The meter
+region, bottom position, target fill, and release lead are adjustable in
+`config.json`. Public macro guides describe this as a visual timing problem;
+they also warn that rod, screen layout, and input delay may require calibration.
+A **Perfect** rating still needs a live Mac test.
 
 The separate button window is also available if you prefer a clickable button:
 

@@ -89,7 +89,7 @@ class StageTests(unittest.TestCase):
     def test_f7_casts_once_then_returns_to_idle(self):
         macro = self.make_macro(FakeVision(reel_after=999))
         macro.vision.mon = {"left": 0, "top": 0, "width": 100, "height": 100}
-        macro.vision.read_cast_meter_tip = lambda: 10
+        macro.vision.read_cast_meter_fill = lambda: .5
         macro.cfg["hotkeys"] = {"perfect_cast_once": "f7", "start_stop": "f8",
                                  "quit": "f9"}
         macro.alive = True
@@ -103,12 +103,12 @@ class StageTests(unittest.TestCase):
         macro._on_key(key)  # key repeat must not queue another cast
         self.assertTrue(macro._one_cast_pending)
         self.assertFalse(macro.running)
-        with patch.object(self.macro_module, "cast_at_meter_peak", return_value=True) as one_cast, \
+        with patch.object(self.macro_module, "cast_at_meter_target", return_value=True) as one_cast, \
              patch.object(macro, "_do_shake", side_effect=AssertionError("shake started")), \
              patch.object(macro, "_do_reel", side_effect=AssertionError("reel started")):
             macro._do_one_cast()
         one_cast.assert_called_once_with(macro.cfg, macro.input, macro.vision.mon,
-                                         macro.vision.read_cast_meter_tip)
+                                         macro.vision.read_cast_meter_fill)
         self.assertEqual(macro.state, self.macro_module.State.IDLE)
         self.assertFalse(macro.running)
         self.assertEqual(macro.stats["casts"], 1)

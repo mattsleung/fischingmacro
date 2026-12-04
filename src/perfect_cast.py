@@ -26,38 +26,44 @@ def cast_once(config: dict, input_device, monitor: dict,
         input_device.release_left()
 
 
-def cast_at_meter_peak(config: dict, input_device, monitor: dict,
-                       read_tip: Callable[[], float | None],
+def cast_at_meter_target(config: dict, input_device, monitor: dict,
+                         read_fill: Callable[[], float | None],
                        now: Callable[[], float] = time.monotonic,
                        sleep: Callable[[float], None] = time.sleep) -> bool:
-    """Release at the visible meter peak; return False if it was not found."""
+    """Release as rising white fill approaches green; False on timeout."""
     cast = config["cast"]
     limit = float(config["timings"].get("perfect_cast_max_hold_seconds", 1.5))
+    target = float(config["timings"].get("perfect_cast_target_fill", .97))
+    lead = float(config["timings"].get("perfect_cast_release_lead_seconds", .04))
     if not 0.2 <= limit <= 5.0:
         raise ValueError("Perfect cast maximum hold must be between 0.2 and 5 seconds.")
+    if not .7 <= target <= 1.0 or not 0 <= lead <= .15:
+        raise ValueError("Cast target must be 0.7..1.0 and release lead 0..0.15 seconds.")
     x = int(monitor["left"] + float(cast["click_x_frac"]) * monitor["width"])
     y = int(monitor["top"] + float(cast["click_y_frac"]) * monitor["height"])
     input_device.move(x, y)
-    first_tip = None
-    highest_tip = None
-    peak_time = None
+    last_fill = None
+    last_time = None
+    valid_frames = 0
     start = now()
     try:
         input_device.hold_left()
         while now() - start < limit:
-            tip = read_tip()
-            if tip is not None:
-                if first_tip is None:
-                    first_tip = tip
-                    highest_tip = tip
-                    peak_time = now()
-                elif tip < highest_tip:
-                    highest_tip = tip
-                    peak_time = now()
-                rose_enough = first_tip - highest_tip >= monitor["height"] * .025
-                if rose_enough and (tip >= highest_tip + 3 or
-                                    now() - peak_time >= .05):
+            fill = read_fill()
+            current_time = now()
+            if fill is not None:
+                valid_frames += 1
+                velocity = 0.0
+                if last_fill is not None and current_time > last_time:
+                    velocity = max(-3.0, min(3.0,
+                        (fill - last_fill) / (current_time - last_time)))
+                if valid_frames >= 2 and velocity >= 0 and \
+                        fill + velocity * lead >= target:
                     return True
+                last_fill, last_time = fill, current_time
+            else:
+                valid_frames = 0
+                last_fill = last_time = None
             sleep(.015)
         return False
     finally:

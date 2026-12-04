@@ -178,10 +178,10 @@ class Vision:
         ok, buf = cv2.imencode(".png", frame)
         return buf.tobytes() if ok else None
 
-    def read_cast_meter_tip(self) -> Optional[float]:
+    def read_cast_meter_tip(self, frame: Optional[np.ndarray] = None) -> Optional[float]:
         """Return the screen y of the small green cap on the cast meter."""
         region = self.cfg["cast"]["meter_region"]
-        frame = self.grab(region)
+        frame = self.grab(region) if frame is None else frame
         hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
         mask = cv2.inRange(hsv, np.array([35, 45, 45], np.uint8),
                            np.array([95, 255, 255], np.uint8))
@@ -205,7 +205,40 @@ class Vision:
                 candidates = nearby
         x, y, w, h = max(candidates, key=lambda c: c[2] * c[3])
         self._cast_meter_x = x + w / 2
+        self._cast_meter_tip_y = self._region_box(region)["top"] + y
         return self._region_box(region)["top"] + y
+
+    def read_cast_meter_fill(self) -> Optional[float]:
+        """Measure white fill between the meter bottom and green target."""
+        region = self.cfg["cast"]["meter_region"]
+        frame = self.grab(region)
+        tip = self.read_cast_meter_tip(frame)
+        if tip is None:
+            return None
+        box = self._region_box(region)
+        x = int(self._cast_meter_x)
+        top = int(tip - box["top"] + 12)
+        bottom = int(self.cfg["cast"].get("meter_bottom_y_frac", .65) * self.screen_h
+                     + self.origin_y - box["top"])
+        bottom = min(frame.shape[0] - 2, bottom)
+        if bottom - top < 40 or not 0 <= x < frame.shape[1]:
+            return None
+        hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
+        values = hsv[top:bottom, x, 2]
+        upper = values[:max(10, len(values) // 3)]
+        threshold = min(245, max(200, float(np.percentile(upper, 90)) + 10))
+        bright = values >= threshold
+        # Require a bright segment anchored near the bottom, then find its top.
+        if bright[-12:].mean() < .7:
+            return None
+        dark = 0
+        fill_top = bottom - 1
+        for index in range(len(bright) - 1, -1, -1):
+            dark = 0 if bright[index] else dark + 1
+            if dark >= 4:
+                fill_top = top + index + 4
+                break
+        return max(0.0, min(1.0, (bottom - fill_top) / max(1, bottom - int(tip - box["top"]))))
 
     @staticmethod
     def _mask(bgr: np.ndarray, lower, upper) -> np.ndarray:
