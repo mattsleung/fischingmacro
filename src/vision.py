@@ -229,7 +229,8 @@ class Vision:
             return None
         hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
         columns = hsv[top:bottom, max(0, x - 1):min(frame.shape[1], x + 2)]
-        bright = np.mean((columns[:, :, 1] < 25) &
+        # Compression and translucent UI can tint the white bar slightly.
+        bright = np.mean((columns[:, :, 1] < 40) &
                          (columns[:, :, 2] >= 180), axis=1) >= .5
         # Follow the low-saturation white segment upward to the green cap.
         if bright[-12:].mean() < .7:

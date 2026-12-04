@@ -69,6 +69,17 @@ class VisionTests(unittest.TestCase):
         cv2.rectangle(frame, (226, 106), (234, 260), (195, 195, 195), -1)
         self.assertEqual(self.vision.read_cast_meter_fill(), 1.0)
 
+    def test_cast_meter_accepts_slightly_tinted_white_fill(self):
+        self.config["cast"]["meter_region"] = {"x": 0, "y": 0, "w": 1, "h": 1}
+        frame = np.full((400, 400, 3), (100, 90, 80), dtype=np.uint8)
+        cv2.rectangle(frame, (225, 105), (235, 260), (80, 75, 90), -1)
+        tint = cv2.cvtColor(np.uint8([[[20, 35, 220]]]),
+                            cv2.COLOR_HSV2BGR)[0, 0]
+        cv2.rectangle(frame, (226, 210), (234, 260), tuple(map(int, tint)), -1)
+        cv2.rectangle(frame, (225, 95), (235, 105), (80, 170, 80), -1)
+        self.vision.grab = lambda region: frame
+        self.assertAlmostEqual(self.vision.read_cast_meter_fill(), .33, delta=.05)
+
     def test_plain_dark_circle_is_not_shake_prompt(self):
         self.config["shake"]["region"] = {"x": 0, "y": 0, "w": 1, "h": 1}
         frame = np.full((400, 400, 3), 150, dtype=np.uint8)

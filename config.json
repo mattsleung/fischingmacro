@@ -10,6 +10,8 @@
     "perfect_cast_hold_seconds": 0.35,
     "perfect_cast_max_hold_seconds": 4.5,
     "perfect_cast_target_fill": 0.995,
+    "perfect_cast_lead_ms": 25,
+    "perfect_cast_max_meter_speed_per_s": 4,
     "wait_after_cast_seconds": 1.0,
     "shake_scan_timeout_seconds": 45.0,
     "reel_timeout_seconds": 30.0,

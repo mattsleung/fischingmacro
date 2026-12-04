@@ -16,6 +16,10 @@ def classify_result(text: str) -> str | None:
     words = re.findall(r"[A-Z]+", text.upper())
     if any("PERFECT" in word for word in words):
         return "Perfect"
+    if any("AMAZING" in word for word in words):
+        return "Amazing"
+    if any("GREAT" in word for word in words):
+        return "Great"
     if any("GOOD" in word for word in words):
         return "Good"
     # Tesseract sometimes reads the stylized "Meh.." as "Mert.".
@@ -57,26 +61,24 @@ def recognize_result(png: bytes | None) -> tuple[str | None, str]:
     return classify_result(raw), raw
 
 
-def adjusted_guess(target: float, pass_number: int, result: str | None,
-                   previous: str | None, direction: int) -> tuple[float, int, int]:
-    """Try a second rise after a bad first pass, then tune the fill threshold.
+def adjusted_lead(lead_ms: float, result: str | None,
+                  previous: str | None, direction: int) -> tuple[float, int]:
+    """Tune reaction lead cautiously from clear ratings, starting earlier.
 
-    Results cannot tell us whether a cast was early or late. This is a bounded
-    experiment, not a guarantee of a Perfect rating.
+    A grade alone does not reveal early versus late. If a trial gets worse,
+    reverse direction. Preserve a proven Perfect setting through one miss.
     """
-    scores = {"Meh": 0, "Fine": 1, "Good": 2, "Perfect": 3}
-    if result not in scores or result == "Perfect":
-        return target, pass_number, direction
-    if pass_number == 1:
-        return target, 2, direction
-    if previous in scores and scores[result] <= scores[previous]:
+    scores = {"Meh": 0, "Fine": 1, "Good": 2, "Great": 3,
+              "Amazing": 4, "Perfect": 5}
+    if result not in scores or result == "Perfect" or previous == "Perfect":
+        return lead_ms, direction
+    if previous in scores and scores[result] < scores[previous]:
         direction = -direction
-        pass_number = 1
-    candidate = target + direction * .01
-    if not .97 <= candidate <= .995:
+    candidate = lead_ms + direction * 5
+    if not 0 <= candidate <= 70:
         direction = -direction
-        candidate = target + direction * .01
-    return round(max(.97, min(.995, candidate)), 3), pass_number, direction
+        candidate = lead_ms + direction * 5
+    return max(0, min(70, candidate)), direction
 
 
 def append_history(path: Path, record: dict) -> None:

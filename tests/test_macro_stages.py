@@ -120,7 +120,7 @@ class StageTests(unittest.TestCase):
         macro._on_release(key)
         self.assertFalse(macro._one_cast_key_down)
 
-    def test_cast_records_rating_and_tries_second_pass_next_time(self):
+    def test_cast_records_rating_and_tunes_next_lead(self):
         macro = self.make_macro(FakeVision(reel_after=999))
         macro.vision.mon = {"left": 0, "top": 0, "width": 100, "height": 100}
         macro.vision.read_cast_meter_fill = lambda: .995
@@ -130,15 +130,19 @@ class StageTests(unittest.TestCase):
         macro.stats = {"casts": 0}
         macro._one_cast_active = False
         macro._one_cast_pending = True
-        macro._cast_pass = 1
-        macro._cast_direction = -1
+        macro._cast_lead_ms = 25
+        macro._cast_direction = 1
         macro._last_cast_result = None
         with tempfile.TemporaryDirectory() as directory:
             macro._cast_feedback_dir = Path(directory)
 
-            def cast_once(_config, _input, _monitor, read_fill, pass_number):
-                self.assertEqual(pass_number, 1)
-                read_fill()
+            def cast_once(_config, _input, _monitor, read_fill, lead_ms,
+                          on_sample, should_continue):
+                self.assertEqual(lead_ms, 25)
+                self.assertTrue(should_continue())
+                on_sample({"time_ms": 100, "read_ms": 3, "fill": .97,
+                           "accepted": True, "velocity_per_s": 1.2,
+                           "projected_fill": 1.0})
                 return 1
 
             with patch.object(self.macro_module, "cast_at_meter_target", side_effect=cast_once), \
@@ -150,10 +154,35 @@ class StageTests(unittest.TestCase):
             tuning = json.loads((Path(directory) / "cast_tuning.json").read_text())
             self.assertEqual(record["result"], "Fine")
             self.assertEqual(record["meter_reads"], 1)
-            self.assertEqual(record["next_pass_number"], 2)
+            self.assertEqual(record["next_lead_ms"], 30)
             self.assertIsNotNone(record["result_seen_ms"])
-            self.assertEqual(tuning["pass_number"], 2)
+            self.assertEqual(tuning["lead_ms"], 30)
             self.assertEqual(macro.state, self.macro_module.State.IDLE)
+
+    def test_full_loop_cast_uses_visual_timing(self):
+        macro = self.make_macro(FakeVision(reel_after=999))
+        macro.alive = True
+        macro.state = self.macro_module.State.CAST
+        with patch.object(macro, "_perform_visual_cast") as visual_cast:
+            macro._do_cast()
+        visual_cast.assert_called_once_with()
+        self.assertEqual(macro.state, self.macro_module.State.WAIT_BITE)
+
+    def test_saved_lead_is_loaded_for_first_cast_after_restart(self):
+        with tempfile.TemporaryDirectory() as directory:
+            config_path = Path(directory) / "config.json"
+            config_path.write_text(json.dumps({"timings": {"perfect_cast_lead_ms": 25},
+                                               "debug": {}}))
+            (Path(directory) / "cast_tuning.json").write_text(json.dumps({
+                "schema_version": 2, "lead_ms": 40, "direction": -1,
+                "last_result": "Amazing"}))
+            with patch.object(self.macro_module, "Vision", return_value=object()), \
+                 patch.object(self.macro_module, "InputController", return_value=object()), \
+                 patch.object(self.macro_module, "HuggingFaceBrain", return_value=object()):
+                macro = self.macro_module.FischMacro(str(config_path))
+            self.assertEqual(macro._cast_lead_ms, 40)
+            self.assertEqual(macro._cast_direction, -1)
+            self.assertEqual(macro._last_cast_result, "Amazing")
 
     def test_fast_rod_can_skip_shake_and_enter_reel(self):
         macro = self.make_macro(FakeVision(reel_after=1))

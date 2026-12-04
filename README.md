@@ -1,9 +1,10 @@
 # 🎣 Fisch AI Macro
 
-**Update 1.2 (Mac test build):** Fn+F7 now records meter readings and cast
-results and can try a second meter rise after a clearly rated miss. This build
-has been checked against the supplied recording and in automated tests. Live
-game behavior on macOS still needs your test.
+**Update 1.3 (Mac test build):** Fn+F7 and Fn+F8 now predict when the cast meter
+will reach the green top using its measured speed and a saved reaction lead.
+They read Amazing results and adjust that lead in small steps. This build has been
+checked against the supplied recording and in automated tests. Live Perfect
+results on your Mac still need your test.
 
 A hands-free **autopilot** for the Roblox game **Fisch**. It watches your screen with
 a lightweight local vision engine and plays the whole fishing loop for you — cast,
@@ -119,17 +120,17 @@ dist/FischMacro.app      dist/FischCalibrate.app        (macOS)
 
 In the regular macro, focus Roblox and press **Fn+F7** on a Mac to cast once.
 The macro then returns to idle. **Fn+F8** still starts the full fishing loop.
-Fn+F7 watches the vertical cast meter's **white fill** rise toward its green
-top. It starts with a 99.5% target and releases on the first matching screen
-frame. If the fill gets close but falls before that target, it watches for one
-more rise. If a clearly read result from an earlier cast was not **Perfect**,
-the next cast also tries the second rise. It will not wait for a third rise,
-and releases safely after `timings.perfect_cast_max_hold_seconds` (4.5 seconds
-by default). The meter region, bottom position, and target fill are adjustable
-in `config.json`. These settings still need a live Mac test with your rod and
-screen layout.
+Both use the vertical cast meter's **white fill** rising toward its green
+top. The detector uses several distinct meter positions to estimate how fast it is
+rising. Starting with a 25 ms reaction lead, it predicts where the fill will be
+when the mouse release takes effect, and releases while the bar is still rising.
+Fast rises therefore get a larger *distance* lead than slow rises. If the first
+rise falls short of the target, it can watch one more rise. It never waits for
+a third rise, and releases safely after 4.5 seconds. The meter region, bottom
+position, 99.5% top target, and `timings.perfect_cast_lead_ms` default are in
+`config.json`. Fn+F8 continues into the shake and reel stages after its cast.
 
-With Tesseract installed, Fn+F7 reads the yellow result text above your
+With Tesseract installed, the macro reads the yellow result text above your
 character after release. On a Mac with Homebrew, install it with:
 
 ```bash
@@ -137,19 +138,32 @@ brew install tesseract
 ```
 
 If Tesseract is missing or the label is unclear, the result is **unconfirmed**
-and the next guess stays the same. A recognized non-Perfect result causes one
-small experiment on the next cast. The macro first tries a second meter pass,
-then adjusts the fill target by 1% within safe bounds based on later ratings.
-Because the label does not say whether the release was early or late, this
-learning process cannot promise a Perfect cast.
+and the next guess stays the same. The reader recognizes Meh, Fine, Good,
+Great, Amazing, and Perfect. A clear non-Perfect result adjusts the reaction
+lead by 5 ms for the next cast, initially trying an earlier release because
+your fast casts have been late. If a trial gets worse, it reverses direction.
+One miss after a Perfect result does not change the saved lead. The label does
+not say whether the cast was early or late, so this learning rule is an
+experiment, not a guarantee.
 
-Each Fn+F7 cast appends a line to `cast_history.jsonl` in the project folder.
+Each visual cast appends a line to `cast_history.jsonl` in the project folder.
 The line records the result and raw text, approximate hold time, every meter
-fill and read time, OCR read times, and which pass was used. The next guess is
-saved in `cast_tuning.json` beside it. Both files stay on your Mac; they are
-ignored by Git. To start again from the defaults, quit the macro and delete
+fill, measured rise speed, predicted fill, OCR read times, and which pass was
+used. The next reaction lead is saved in `cast_tuning.json` beside it. Both
+files stay on your Mac and are ignored by Git. A saved Update 1.3 lead is
+loaded **before the first cast after restarting**. Older tuning files used a
+different rule, so Update 1.3 starts a new lead calibration once and keeps
+the history file. To reset the lead deliberately, quit the macro and delete
 `cast_tuning.json`. The separate cast button below still uses its fixed hold
-time; it does not use these measurements.
+time; it does not use these measurements. No timing rule can promise a Perfect
+rating on every cast when game frames, input delay, or rod behavior change.
+
+To see how many casts actually earned Perfect, including the first cast of
+each day, run this read-only report from the project folder:
+
+```bash
+.venv-mac314/bin/python src/cast_report.py
+```
 
 The separate button window is also available if you prefer a clickable button:
 
