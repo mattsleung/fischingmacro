@@ -65,7 +65,9 @@ class VisionTests(unittest.TestCase):
         cv2.rectangle(frame, (225, 95), (235, 105), (80, 170, 80), -1)
         self.vision.grab = lambda region: frame
         self.assertEqual(self.vision.read_cast_meter_tip(), 95)
-        self.assertAlmostEqual(self.vision.read_cast_meter_fill(), .30, delta=.05)
+        self.assertAlmostEqual(self.vision.read_cast_meter_fill(), .33, delta=.05)
+        cv2.rectangle(frame, (226, 106), (234, 260), (195, 195, 195), -1)
+        self.assertEqual(self.vision.read_cast_meter_fill(), 1.0)
 
     def test_plain_dark_circle_is_not_shake_prompt(self):
         self.config["shake"]["region"] = {"x": 0, "y": 0, "w": 1, "h": 1}

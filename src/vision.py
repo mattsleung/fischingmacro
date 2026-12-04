@@ -194,7 +194,10 @@ class Vision:
                     4 <= h <= max(25, self.screen_h * .025) and \
                     w * h >= 45:
                 below = hsv[y + h:min(frame.shape[0], y + h + 70), x + w // 2]
-                if below.shape[0] >= 30 and np.mean(below[:, 2] < 185) >= .25:
+                dark_body = below.shape[0] >= 30 and np.mean(below[:, 2] < 185) >= .25
+                white_body = below.shape[0] >= 30 and np.mean(
+                    (below[:, 1] < 25) & (below[:, 2] >= 180)) >= .60
+                if dark_body or white_body:
                     candidates.append((x, y, w, h))
         if not candidates:
             return None
@@ -224,21 +227,19 @@ class Vision:
         if bottom - top < 40 or not 0 <= x < frame.shape[1]:
             return None
         hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
-        values = hsv[top:bottom, x, 2]
-        upper = values[:max(10, len(values) // 3)]
-        threshold = min(245, max(200, float(np.percentile(upper, 90)) + 10))
-        bright = values >= threshold
-        # Require a bright segment anchored near the bottom, then find its top.
+        column = hsv[top:bottom, x]
+        bright = (column[:, 1] < 25) & (column[:, 2] >= 180)
+        # Follow the low-saturation white segment upward to the green cap.
         if bright[-12:].mean() < .7:
             return None
         dark = 0
-        fill_top = bottom - 1
+        fill_top = top
         for index in range(len(bright) - 1, -1, -1):
             dark = 0 if bright[index] else dark + 1
             if dark >= 4:
                 fill_top = top + index + 4
                 break
-        return max(0.0, min(1.0, (bottom - fill_top) / max(1, bottom - int(tip - box["top"]))))
+        return max(0.0, min(1.0, (bottom - fill_top) / max(1, bottom - top)))
 
     @staticmethod
     def _mask(bgr: np.ndarray, lower, upper) -> np.ndarray:

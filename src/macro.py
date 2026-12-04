@@ -127,7 +127,7 @@ class FischMacro:
                                             self.vision.read_cast_meter_fill)
             self.stats["casts"] += 1
             if found_target:
-                print("[CAST] Released near the green meter target. Idle; no shaking or reeling.")
+                print("[CAST] Released at the green meter top. Idle; no shaking or reeling.")
             else:
                 print("[CAST] Green meter target not found before timeout. Released safely; result unconfirmed.")
         except Exception as exc:

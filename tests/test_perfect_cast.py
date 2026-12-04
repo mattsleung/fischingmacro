@@ -56,15 +56,22 @@ class PerfectCastTests(unittest.TestCase):
     def test_visual_fill_releases_at_green_target(self):
         device = FakeInput()
         clock = [0.0]
-        fills = iter([None, .2, .4, .6, .8, .92, .96])
+        readings = []
+        fills = iter([None, .2, .4, .6, .8, .92, .96, .98])
+
+        def read_fill():
+            value = next(fills, .98)
+            readings.append(value)
+            return value
 
         def advance(seconds):
             clock[0] += seconds
 
         found = cast_at_meter_target(self.config, device, self.monitor,
-                                   lambda: next(fills, .96),
+                                   read_fill,
                                    now=lambda: clock[0], sleep=advance)
         self.assertTrue(found)
+        self.assertEqual(readings[-2:], [.96, .98])
         self.assertEqual(device.actions, [("move", 600, 680), "hold", "release"])
 
     def test_visual_peak_timeout_releases_safely(self):

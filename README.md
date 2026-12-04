@@ -1,5 +1,8 @@
 # 🎣 Fisch AI Macro
 
+**Update 1.1 (Mac test build):** Fn+F7 now releases as soon as the white
+cast-meter fill reaches the green top. Live Perfect results still need testing.
+
 A hands-free **autopilot** for the Roblox game **Fisch**. It watches your screen with
 a lightweight local vision engine and plays the whole fishing loop for you — cast,
 shake, and reel — while an optional **Hugging Face cloud AI** grades each catch and
@@ -114,10 +117,10 @@ dist/FischMacro.app      dist/FischCalibrate.app        (macOS)
 
 In the regular macro, focus Roblox and press **Fn+F7** on a Mac to cast once.
 The macro then returns to idle. **Fn+F8** still starts the full fishing loop.
-Fn+F7 watches the vertical cast meter's **white fill** approach its green
-target and releases with a configurable timing lead. It releases safely after
+Fn+F7 watches the vertical cast meter's **white fill** reach its green
+target and releases on the first matching screen frame. It releases safely after
 `timings.perfect_cast_max_hold_seconds` if the target is not seen. The meter
-region, bottom position, target fill, and release lead are adjustable in
+region, bottom position, and target fill are adjustable in
 `config.json`. Public macro guides describe this as a visual timing problem;
 they also warn that rod, screen layout, and input delay may require calibration.
 A **Perfect** rating still needs a live Mac test.
