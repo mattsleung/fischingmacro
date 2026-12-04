@@ -114,9 +114,12 @@ dist/FischMacro.app      dist/FischCalibrate.app        (macOS)
 
 In the regular macro, focus Roblox and press **Fn+F7** on a Mac to cast once.
 The macro then returns to idle. **Fn+F8** still starts the full fishing loop.
-This one-time cast uses `timings.perfect_cast_hold_seconds` in `config.json`.
-The initial value is 0.35 seconds; a **Perfect** rating is not guaranteed until
-the timing is calibrated against your game's cast meter.
+Fn+F7 watches the green cap of the vertical cast meter and releases when it
+reaches its visible high point. It releases safely after
+`timings.perfect_cast_max_hold_seconds` if it cannot see the meter. The meter
+region can be adjusted with `cast.meter_region` in `config.json`. A **Perfect**
+rating still needs a live Mac test; the supplied recording showed a "Good"
+result, and detection may need calibration for other screen layouts.
 
 The separate button window is also available if you prefer a clickable button:
 
@@ -132,7 +135,8 @@ where you installed `requirements.txt`. On the Apple Silicon setup described in
 Click the button, then focus Roblox during the three-second countdown. The
 window makes one cast and returns to idle. It never starts shake or reel
 automation. Close any running autopilot first. You can click the button again
-for another single cast.
+for another single cast. This separate window uses the fixed
+`timings.perfect_cast_hold_seconds` setting and does not watch the meter.
 
 If the window says Tkinter is unavailable, use a Python build with Tk support.
 

@@ -8,6 +8,7 @@
   "timings": {
     "cast_hold_seconds": 0.35,
     "perfect_cast_hold_seconds": 0.35,
+    "perfect_cast_max_hold_seconds": 1.5,
     "wait_after_cast_seconds": 1.0,
     "shake_scan_timeout_seconds": 45.0,
     "reel_timeout_seconds": 30.0,
@@ -16,9 +17,10 @@
   },
 
   "cast": {
-    "comment": "Where to click to throw the rod. Usually the center of the screen. Values are 0..1 fractions of the screen.",
+    "comment": "Where to click to throw the rod and where to watch its vertical power meter. Values are 0..1 fractions of the screen.",
     "click_x_frac": 0.5,
-    "click_y_frac": 0.6
+    "click_y_frac": 0.6,
+    "meter_region": { "x": 0.52, "y": 0.35, "w": 0.15, "h": 0.35 }
   },
 
   "perfect_cast": {

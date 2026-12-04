@@ -56,6 +56,14 @@ class VisionTests(unittest.TestCase):
         self.assertAlmostEqual(point[0], 230, delta=2)
         self.assertAlmostEqual(point[1], 255, delta=2)
 
+    def test_cast_meter_tip_requires_green_cap_and_dark_body(self):
+        self.config["cast"]["meter_region"] = {"x": 0, "y": 0, "w": 1, "h": 1}
+        frame = np.full((400, 400, 3), (200, 190, 180), dtype=np.uint8)
+        cv2.rectangle(frame, (225, 105), (235, 185), (80, 75, 90), -1)
+        cv2.rectangle(frame, (225, 95), (235, 105), (80, 170, 80), -1)
+        self.vision.grab = lambda region: frame
+        self.assertEqual(self.vision.read_cast_meter_tip(), 95)
+
     def test_plain_dark_circle_is_not_shake_prompt(self):
         self.config["shake"]["region"] = {"x": 0, "y": 0, "w": 1, "h": 1}
         frame = np.full((400, 400, 3), 150, dtype=np.uint8)

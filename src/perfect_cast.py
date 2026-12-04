@@ -26,6 +26,44 @@ def cast_once(config: dict, input_device, monitor: dict,
         input_device.release_left()
 
 
+def cast_at_meter_peak(config: dict, input_device, monitor: dict,
+                       read_tip: Callable[[], float | None],
+                       now: Callable[[], float] = time.monotonic,
+                       sleep: Callable[[float], None] = time.sleep) -> bool:
+    """Release at the visible meter peak; return False if it was not found."""
+    cast = config["cast"]
+    limit = float(config["timings"].get("perfect_cast_max_hold_seconds", 1.5))
+    if not 0.2 <= limit <= 5.0:
+        raise ValueError("Perfect cast maximum hold must be between 0.2 and 5 seconds.")
+    x = int(monitor["left"] + float(cast["click_x_frac"]) * monitor["width"])
+    y = int(monitor["top"] + float(cast["click_y_frac"]) * monitor["height"])
+    input_device.move(x, y)
+    first_tip = None
+    highest_tip = None
+    peak_time = None
+    start = now()
+    try:
+        input_device.hold_left()
+        while now() - start < limit:
+            tip = read_tip()
+            if tip is not None:
+                if first_tip is None:
+                    first_tip = tip
+                    highest_tip = tip
+                    peak_time = now()
+                elif tip < highest_tip:
+                    highest_tip = tip
+                    peak_time = now()
+                rose_enough = first_tip - highest_tip >= monitor["height"] * .025
+                if rose_enough and (tip >= highest_tip + 3 or
+                                    now() - peak_time >= .05):
+                    return True
+            sleep(.015)
+        return False
+    finally:
+        input_device.release_left()
+
+
 def main() -> None:
     try:
         import tkinter as tk

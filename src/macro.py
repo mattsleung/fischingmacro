@@ -38,7 +38,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from hf_client import HuggingFaceBrain          # noqa: E402
 from input_controller import InputController  # noqa: E402
-from perfect_cast import cast_once            # noqa: E402
+from perfect_cast import cast_at_meter_peak     # noqa: E402
 from paths import resolve_config_path, setup_logging  # noqa: E402
 from vision import ReelController, Vision     # noqa: E402
 
@@ -121,9 +121,15 @@ class FischMacro:
         self._one_cast_pending = False
         self._one_cast_active = True
         try:
-            cast_once(self.cfg, self.input, self.vision.mon)
+            self.vision._cast_meter_x = None
+            found_peak = cast_at_meter_peak(self.cfg, self.input,
+                                            self.vision.mon,
+                                            self.vision.read_cast_meter_tip)
             self.stats["casts"] += 1
-            print("[CAST] One cast complete. Idle; no shaking or reeling.")
+            if found_peak:
+                print("[CAST] Released near the visible meter peak. Idle; no shaking or reeling.")
+            else:
+                print("[CAST] Meter peak not found before timeout. Released safely; result unconfirmed.")
         except Exception as exc:
             print(f"[CAST] One cast failed: {exc}")
         finally:

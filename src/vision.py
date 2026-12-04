@@ -178,6 +178,35 @@ class Vision:
         ok, buf = cv2.imencode(".png", frame)
         return buf.tobytes() if ok else None
 
+    def read_cast_meter_tip(self) -> Optional[float]:
+        """Return the screen y of the small green cap on the cast meter."""
+        region = self.cfg["cast"]["meter_region"]
+        frame = self.grab(region)
+        hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
+        mask = cv2.inRange(hsv, np.array([35, 45, 45], np.uint8),
+                           np.array([95, 255, 255], np.uint8))
+        contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL,
+                                       cv2.CHAIN_APPROX_SIMPLE)
+        candidates = []
+        for contour in contours:
+            x, y, w, h = cv2.boundingRect(contour)
+            if 5 <= w <= max(25, self.screen_w * .02) and \
+                    4 <= h <= max(25, self.screen_h * .025) and \
+                    w * h >= 45:
+                below = hsv[y + h:min(frame.shape[0], y + h + 70), x + w // 2]
+                if below.shape[0] >= 30 and np.mean(below[:, 2] < 185) >= .25:
+                    candidates.append((x, y, w, h))
+        if not candidates:
+            return None
+        previous_x = getattr(self, "_cast_meter_x", None)
+        if previous_x is not None:
+            nearby = [c for c in candidates if abs(c[0] + c[2] / 2 - previous_x) < 25]
+            if nearby:
+                candidates = nearby
+        x, y, w, h = max(candidates, key=lambda c: c[2] * c[3])
+        self._cast_meter_x = x + w / 2
+        return self._region_box(region)["top"] + y
+
     @staticmethod
     def _mask(bgr: np.ndarray, lower, upper) -> np.ndarray:
         hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)

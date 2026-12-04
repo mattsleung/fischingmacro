@@ -7,7 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
-from perfect_cast import cast_once
+from perfect_cast import cast_at_meter_peak, cast_once
 
 
 class FakeInput:
@@ -52,6 +52,34 @@ class PerfectCastTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             cast_once(self.config, device, self.monitor)
         self.assertEqual(device.actions, [])
+
+    def test_visual_peak_releases_after_tip_reaches_top(self):
+        device = FakeInput()
+        clock = [0.0]
+        tips = iter([None, 70, 70, 70, 65, 60, 55, 50, 50, 50, 50, 51])
+
+        def advance(seconds):
+            clock[0] += seconds
+
+        found = cast_at_meter_peak(self.config, device, self.monitor,
+                                   lambda: next(tips, 51),
+                                   now=lambda: clock[0], sleep=advance)
+        self.assertTrue(found)
+        self.assertEqual(device.actions, [("move", 600, 680), "hold", "release"])
+
+    def test_visual_peak_timeout_releases_safely(self):
+        device = FakeInput()
+        clock = [0.0]
+        self.config["timings"]["perfect_cast_max_hold_seconds"] = .2
+
+        def advance(seconds):
+            clock[0] += seconds
+
+        found = cast_at_meter_peak(self.config, device, self.monitor,
+                                   lambda: None, now=lambda: clock[0],
+                                   sleep=advance)
+        self.assertFalse(found)
+        self.assertEqual(device.actions[-1], "release")
 
 
 if __name__ == "__main__":
