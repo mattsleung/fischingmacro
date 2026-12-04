@@ -6,6 +6,7 @@
   },
   "timings": {
     "cast_hold_seconds": 0.35,
+    "perfect_cast_hold_seconds": 0.35,
     "wait_after_cast_seconds": 1.0,
     "shake_scan_timeout_seconds": 45.0,
     "reel_timeout_seconds": 30.0,
@@ -17,6 +18,11 @@
     "comment": "Where to click to throw the rod. Usually the center of the screen. Values are 0..1 fractions of the screen.",
     "click_x_frac": 0.5,
     "click_y_frac": 0.6
+  },
+
+  "perfect_cast": {
+    "comment": "One-shot cast window only. Countdown gives you time to refocus Roblox; hold time needs calibration for a Perfect result.",
+    "focus_delay_seconds": 3
   },
 
   "shake": {
