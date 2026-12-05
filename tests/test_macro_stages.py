@@ -35,6 +35,9 @@ class FakeInput:
     def tap(self, x, y, settle=0):
         self.clicks.append((x, y))
 
+    def move(self, x, y):
+        self.clicks.append((x, y))
+
     def cleanup(self):
         self.cleaned = True
 
@@ -159,13 +162,22 @@ class StageTests(unittest.TestCase):
             self.assertEqual(tuning["lead_ms"], 30)
             self.assertEqual(macro.state, self.macro_module.State.IDLE)
 
-    def test_full_loop_cast_uses_visual_timing(self):
+    def test_full_loop_cast_skips_perfect_meter_and_enters_wait(self):
         macro = self.make_macro(FakeVision(reel_after=999))
+        macro.vision.frac_to_abs_point = lambda x, y: (50, 60)
+        macro.cfg["cast"] = {"click_x_frac": .5, "click_y_frac": .6}
+        macro._t["cast_hold_seconds"] = .2
+        macro.stats = {"casts": 0}
         macro.alive = True
         macro.state = self.macro_module.State.CAST
-        with patch.object(macro, "_perform_visual_cast") as visual_cast:
+        with patch.object(macro, "_perform_visual_cast") as visual_cast, \
+             patch.object(macro, "_sleep_interruptible") as sleep:
             macro._do_cast()
-        visual_cast.assert_called_once_with()
+        visual_cast.assert_not_called()
+        sleep.assert_called_once_with(.2)
+        self.assertEqual(macro.stats["casts"], 1)
+        self.assertEqual(macro.input.clicks, [(50, 60)])
+        self.assertEqual(macro.input.reel_actions, ["hold", "release"])
         self.assertEqual(macro.state, self.macro_module.State.WAIT_BITE)
 
     def test_saved_lead_is_loaded_for_first_cast_after_restart(self):

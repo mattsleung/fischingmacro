@@ -7,7 +7,7 @@ The brain. A small state machine that plays Fisch on autopilot:
                     ▲                                             │
                     └─────────────────────────────────────────────┘
 
-  CAST      : click at the cast point to throw the rod.
+  CAST      : make a short timed cast so the full loop can reach shake quickly.
   WAIT_BITE : short pause while the bobber lands / a fish bites.
   SHAKE     : the vision engine hunts the blue/cyan "Shake!" ring and clicks it
               repeatedly until it disappears (bite secured).
@@ -16,6 +16,7 @@ The brain. A small state machine that plays Fisch on autopilot:
               until the catch completes or times out.
 
 Hotkeys (global, work even when Roblox is focused):
+    F7  -> one meter-timed cast, without shake or reel
     F8  -> start / stop the autopilot
     F9  -> quit the program
 
@@ -271,7 +272,22 @@ class FischMacro:
     def _do_cast(self) -> None:
         self._log("cast")
         try:
-            self._perform_visual_cast()
+            # The continuous loop favors reaching shake/reel quickly. Keep
+            # visual meter timing and result OCR for the separate F7 action.
+            cast = self.cfg["cast"]
+            x, y = self.vision.frac_to_abs_point(
+                float(cast["click_x_frac"]), float(cast["click_y_frac"]))
+            hold = float(self._t["cast_hold_seconds"])
+            if not .05 <= hold <= 5:
+                raise ValueError("cast_hold_seconds must be between 0.05 and 5.")
+            self.input.move(x, y)
+            try:
+                self.input.hold_left()
+                self._sleep_interruptible(hold)
+            finally:
+                self.input.release_left()
+            self._last_cast_release_at = time.monotonic()
+            self.stats["casts"] += 1
         except Exception as exc:
             print(f"[CAST] Automatic cast failed: {exc}")
             self.input.cleanup()
@@ -334,7 +350,8 @@ class FischMacro:
         controller = ReelController(deadzone_frac, hold_bias,
                                     float(r.get("lookahead_seconds", 0.04)),
                                     float(r.get("pulse_seconds", 0.08)),
-                                    float(r.get("catchup_frac", 0.04)))
+                                    float(r.get("catchup_frac", 0.04)),
+                                    float(r.get("min_switch_seconds", 0.015)))
         tick = self._t["reel_tick_seconds"]
 
         deadline = time.time() + self._t["reel_timeout_seconds"]

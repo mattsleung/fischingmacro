@@ -133,8 +133,12 @@ dist/FischMacro.app      dist/FischCalibrate.app        (macOS)
 ### One cast without the fishing automation
 
 In the regular macro, focus Roblox and press **Fn+F7** on a Mac to cast once.
-The macro then returns to idle. **Fn+F8** still starts the full fishing loop.
-Both use the vertical cast meter's **white fill** rising toward its green
+The macro then returns to idle. **Fn+F8** starts the full fishing loop with a
+quick timed cast, then watches for shake and reel. Its hold duration comes from
+`timings.cast_hold_seconds` (default 0.35 seconds). It does not wait for a
+Perfect rating or run cast-result OCR during automatic fishing.
+
+**Fn+F7** uses the vertical cast meter's **white fill** rising toward its green
 top. The detector uses several distinct meter positions to estimate how fast it is
 rising. Starting with a 25 ms reaction lead, it predicts where the fill will be
 when the mouse release takes effect, and releases while the bar is still rising.
@@ -142,7 +146,7 @@ Fast rises therefore get a larger *distance* lead than slow rises. If the first
 rise falls short of the target, it can watch one more rise. It never waits for
 a third rise, and releases safely after 4.5 seconds. The meter region, bottom
 position, 99.5% top target, and `timings.perfect_cast_lead_ms` default are in
-`config.json`. Fn+F8 continues into the shake and reel stages after its cast.
+`config.json`.
 
 With Tesseract installed, the macro reads the yellow result text above your
 character after release. On a Mac with Homebrew, install it with:
@@ -296,11 +300,12 @@ blocks fishing.
 | `shake.min_blob_area` | Ignore blobs smaller than this (kills noise). |
 | `reel.target_hsv_*` | Color of the narrow blue-gray fish line. |
 | `reel.control_hsv_*` | Color of the wide white control zone. |
-| `reel.control_dark_hsv_*` | Color of the large moving bar when it is dark red and has missed the fish. |
+| `reel.control_dark_hsv_*` / `control_dark_wrap_hsv_*` | Both red hue ranges of the large moving bar after it misses the fish. |
 | `reel.deadzone_frac` | Width of the central zone where the macro uses short clicks to steady the bar. |
 | `reel.hold_bias` | Fraction of each central pulse spent holding (0..1, default 0.5). |
 | `reel.lookahead_seconds` | How far ahead to predict the bar's position before switching direction. |
 | `reel.pulse_seconds` | Length of each hold/release cycle near the fish line. |
+| `reel.min_switch_seconds` | Minimum time between direction changes near the fish; large misses override it. |
 | `reel.catchup_frac` | Distance from the fish beyond which the macro holds or releases continuously to catch up. |
 | `reel.progress.enabled` | Experimental progress-bar detection; leave disabled until calibrated. |
 | `timings.*` | All the delays/timeouts, in seconds. |

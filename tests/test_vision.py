@@ -44,6 +44,18 @@ class VisionTests(unittest.TestCase):
         self.vision.grab = lambda region: frame
         self.assertIsNone(self.vision.find_shake_click())
 
+    def test_pointer_covering_part_of_shake_ring_still_clicks_center(self):
+        self.config["shake"]["region"] = {"x": 0, "y": 0, "w": 1, "h": 1}
+        frame = np.full((400, 400, 3), (40, 30, 45), dtype=np.uint8)
+        cv2.circle(frame, (200, 200), 65, (255, 210, 90), 14)
+        # A pointer can hide the lower arc without hiding the prompt.
+        cv2.rectangle(frame, (180, 250), (220, 280), (40, 30, 45), -1)
+        self.vision.grab = lambda region: frame
+        point = self.vision.find_shake_click()
+        self.assertIsNotNone(point)
+        self.assertAlmostEqual(point[0], 200, delta=3)
+        self.assertAlmostEqual(point[1], 200, delta=3)
+
     def test_dark_shake_prompt_from_new_game_theme(self):
         self.config["shake"]["region"] = {"x": 0, "y": 0, "w": 1, "h": 1}
         frame = np.full((400, 400, 3), (130, 110, 100), dtype=np.uint8)
@@ -130,6 +142,50 @@ class VisionTests(unittest.TestCase):
         self.assertAlmostEqual(reading.control_x, 130, delta=2)
         self.assertAlmostEqual(reading.target_x, 328, delta=2)
         self.assertTrue(ReelController().decide(reading, 0.0))
+
+    def test_red_wrap_control_bar_is_tracked_after_losing_overlap(self):
+        self.config["reel"]["region"] = {"x": 0, "y": 0, "w": 1, "h": 1}
+        frame = np.full((400, 400, 3), (85, 75, 90), dtype=np.uint8)
+        cv2.rectangle(frame, (40, 300), (360, 326), (26, 22, 27), -1)
+        cv2.rectangle(frame, (125, 301), (245, 325), (238, 238, 238), -1)
+        cv2.rectangle(frame, (195, 290), (201, 332), (79, 65, 57), -1)
+        self.vision.grab = lambda region: frame
+        self.assertTrue(self.vision.read_reel().valid)
+        # In the recording, missing the fish shifts the bar into this
+        # high-hue red range (near HSV hue 180).
+        cv2.rectangle(frame, (125, 301), (245, 325), (32, 31, 73), -1)
+        cv2.rectangle(frame, (195, 290), (201, 332), (85, 75, 90), -1)
+        cv2.rectangle(frame, (325, 290), (331, 332), (79, 65, 57), -1)
+        reading = self.vision.read_reel()
+        self.assertTrue(reading.valid)
+        self.assertFalse(reading.on_fish)
+        self.assertAlmostEqual(reading.control_x, 185, delta=2)
+        self.assertAlmostEqual(reading.target_x, 328, delta=2)
+        self.assertTrue(ReelController().decide(reading, 0))
+
+    def test_fish_line_can_be_found_when_joined_to_tinted_background(self):
+        self.config["reel"]["region"] = {"x": 0, "y": 0, "w": 1, "h": 1}
+        frame = np.full((400, 400, 3), (85, 75, 90), dtype=np.uint8)
+        cv2.rectangle(frame, (40, 300), (360, 326), (26, 22, 27), -1)
+        cv2.rectangle(frame, (125, 301), (245, 325), (238, 238, 238), -1)
+        cv2.rectangle(frame, (260, 300), (330, 313), (79, 65, 57), -1)
+        cv2.rectangle(frame, (325, 285), (331, 339), (79, 65, 57), -1)
+        self.vision.grab = lambda region: frame
+        reading = self.vision.read_reel()
+        self.assertTrue(reading.valid)
+        self.assertAlmostEqual(reading.target_x, 328, delta=3)
+
+    def test_fish_line_dart_is_not_discarded_as_tracking_error(self):
+        self.config["reel"]["region"] = {"x": 0, "y": 0, "w": 1, "h": 1}
+        frame = np.full((400, 400, 3), (85, 75, 90), dtype=np.uint8)
+        cv2.rectangle(frame, (40, 300), (360, 326), (26, 22, 27), -1)
+        cv2.rectangle(frame, (125, 301), (245, 325), (238, 238, 238), -1)
+        cv2.rectangle(frame, (55, 290), (61, 332), (79, 65, 57), -1)
+        self.vision.grab = lambda region: frame
+        self.assertAlmostEqual(self.vision.read_reel().target_x, 58, delta=2)
+        cv2.rectangle(frame, (55, 290), (61, 332), (85, 75, 90), -1)
+        cv2.rectangle(frame, (325, 290), (331, 332), (79, 65, 57), -1)
+        self.assertAlmostEqual(self.vision.read_reel().target_x, 328, delta=2)
 
     def test_short_tinted_fish_line_is_still_tracked_off_bar(self):
         self.config["reel"]["region"] = {"x": 0, "y": 0, "w": 1, "h": 1}
@@ -234,6 +290,14 @@ class VisionTests(unittest.TestCase):
         self.assertTrue(controller.decide(ReelReading(50, 50, 0, 100), 1.0))
         self.assertFalse(controller.decide(ReelReading(50, 50, 0, 100), 1.05))
         self.assertTrue(controller.decide(ReelReading(50, 50, 0, 100), 1.09))
+
+    def test_reel_avoids_fast_chatter_but_chases_a_large_miss(self):
+        controller = ReelController(deadzone_frac=.02,
+                                    min_switch_seconds=.03)
+        self.assertTrue(controller.decide(ReelReading(50, 50, 0, 100), 0))
+        self.assertTrue(controller.decide(ReelReading(48, 50, 0, 100), .01))
+        # A far-away fish overrides the switch delay.
+        self.assertFalse(controller.decide(ReelReading(20, 50, 0, 100), .015))
 
     def test_reel_controller_stays_nearer_moving_fish_in_simple_model(self):
         def mean_distance(control):

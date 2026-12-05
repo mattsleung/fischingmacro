@@ -53,6 +53,8 @@
     "control_hsv_upper": [180, 70, 255],
     "control_dark_hsv_lower": [0, 80, 35],
     "control_dark_hsv_upper": [15, 200, 150],
+    "control_dark_wrap_hsv_lower": [160, 70, 35],
+    "control_dark_wrap_hsv_upper": [180, 220, 150],
 
     "progress": {
       "comment": "Experimental progress detection; leave disabled until calibrated for your screen.",
@@ -67,6 +69,7 @@
     "hold_bias": 0.5,
     "lookahead_seconds": 0.04,
     "pulse_seconds": 0.08,
+    "min_switch_seconds": 0.015,
     "catchup_frac": 0.04,
     "recovery_seconds": 0.22
   },
