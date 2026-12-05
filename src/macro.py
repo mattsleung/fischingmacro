@@ -74,6 +74,8 @@ class FischMacro:
         self._one_cast_pending = False
         self._one_cast_active = False
         self._one_cast_key_down = False
+        self._start_stop_key_down = False
+        self._shake_retries = 0
 
         self.stats = {"casts": 0, "catches": 0, "good": 0, "start": time.time()}
         self._t = self.cfg["timings"]
@@ -107,7 +109,9 @@ class FischMacro:
                 self._one_cast_key_down = True
                 self.request_one_cast()
         elif name == self.cfg["hotkeys"]["start_stop"]:
-            self.toggle()
+            if not self._start_stop_key_down:
+                self._start_stop_key_down = True
+                self.toggle()
         elif name == self.cfg["hotkeys"]["quit"]:
             self.shutdown()
 
@@ -115,6 +119,8 @@ class FischMacro:
         name = getattr(key, "name", None) or getattr(key, "char", None)
         if name and name.lower() == self.cfg["hotkeys"].get("perfect_cast_once", "f7"):
             self._one_cast_key_down = False
+        if name and name.lower() == self.cfg["hotkeys"]["start_stop"]:
+            self._start_stop_key_down = False
 
     def toggle(self) -> None:
         if self._one_cast_pending or self._one_cast_active:
@@ -123,6 +129,7 @@ class FischMacro:
         self.running = not self.running
         if self.running:
             self.state = State.CAST
+            self._shake_retries = 0
             print("\n[▶] Autopilot ON — fishing started.")
         else:
             self.input.cleanup()
@@ -313,15 +320,21 @@ class FischMacro:
         self.vision._target_misses = 0
         self.vision._track_misses = 0
         deadline = time.time() + self._t["shake_scan_timeout_seconds"]
+        last_activity = time.time()
+        next_click_at = 0.0
         clicks = 0
         reel_frames = 0
         settle = self.cfg["shake"].get("click_settle_seconds", 0.05)
+        click_interval = max(0.05, float(self.cfg["shake"].get(
+            "click_interval_seconds", 0.18)))
+        idle_retry = float(self._t.get("shake_idle_retry_seconds", 5.0))
 
         while self.running and time.time() < deadline:
             # A fast rod may open the reel bar before the shake search expires.
             # Require several consecutive readings to avoid a one-frame match.
             reel_frames = reel_frames + 1 if self.vision.read_reel().valid else 0
             if reel_frames >= 3:
+                self._shake_retries = 0
                 self.state = State.REEL
                 return
             if reel_frames:
@@ -329,17 +342,29 @@ class FischMacro:
                 time.sleep(0.03)
                 continue
             point = self.vision.find_shake_click()
-            if point:
+            if point and time.time() >= next_click_at:
                 self.input.tap(point[0], point[1], settle=settle)
                 clicks += 1
+                last_activity = time.time()
+                next_click_at = last_activity + click_interval
             else:
                 time.sleep(0.03)
+            if time.time() - last_activity >= idle_retry:
+                break
 
         if self.running:
-            print(f"[SHAKE] Timed out after {clicks} prompt clicks without seeing the reel bar. "
-                  "Stopped; check the shake and reel regions and colors.")
-            self.running = False
             self.input.cleanup()
+            self._shake_retries = getattr(self, "_shake_retries", 0) + 1
+            max_retries = int(self._t.get("max_no_ui_retries", 3))
+            if self._shake_retries <= max_retries:
+                print(f"[SHAKE] No reel bar after {clicks} prompt clicks. "
+                      f"Retrying cast ({self._shake_retries}/{max_retries}).")
+                self.state = State.COOLDOWN
+                return
+            print(f"[SHAKE] No shake or reel UI after {max_retries} retries. "
+                  "Paused; check that Roblox is focused and the rod is equipped. "
+                  "Check the shake/reel regions if the UI was visible.")
+            self.running = False
         self.state = State.IDLE
 
     def _do_reel(self) -> None:

@@ -14,6 +14,8 @@
     "perfect_cast_max_meter_speed_per_s": 4,
     "wait_after_cast_seconds": 1.0,
     "shake_scan_timeout_seconds": 45.0,
+    "shake_idle_retry_seconds": 5.0,
+    "max_no_ui_retries": 3,
     "reel_timeout_seconds": 30.0,
     "loop_cooldown_seconds": 1.2,
     "reel_tick_seconds": 0.008
@@ -39,7 +41,8 @@
     "hsv_lower": [80, 70, 120],
     "hsv_upper": [130, 255, 255],
     "min_blob_area": 350,
-    "click_settle_seconds": 0.05
+    "click_settle_seconds": 0.05,
+    "click_interval_seconds": 0.18
   },
 
   "reel": {
@@ -65,13 +68,13 @@
       "enabled": false
     },
 
-    "deadzone_frac": 0.01,
+    "deadzone_frac": 0.02,
     "hold_bias": 0.5,
     "lookahead_seconds": 0.04,
     "pulse_seconds": 0.08,
-    "min_switch_seconds": 0.015,
+    "min_switch_seconds": 0.04,
     "catchup_frac": 0.04,
-    "recovery_seconds": 0.22
+    "recovery_seconds": 0.4
   },
 
   "catch": {

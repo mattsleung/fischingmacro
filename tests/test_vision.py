@@ -317,6 +317,31 @@ class VisionTests(unittest.TestCase):
         improved = mean_distance(controller.decide)
         self.assertLess(improved, old * .6)
 
+    def test_configured_reel_balance_stays_centered_without_button_chatter(self):
+        settings = self.config["reel"]
+        for right_speed, left_speed in ((180, 180), (100, 300), (300, 130)):
+            with self.subTest(right_speed=right_speed, left_speed=left_speed):
+                controller = ReelController(
+                    settings["deadzone_frac"], settings["hold_bias"],
+                    settings["lookahead_seconds"], settings["pulse_seconds"],
+                    settings["catchup_frac"], settings["min_switch_seconds"])
+                position = 400.0
+                errors = []
+                switches = 0
+                previous = None
+                for step in range(1000):
+                    now = step * .01
+                    fish = 400 + 70 * math.sin(now * .8) + 45 * math.sin(now * 1.6)
+                    held = controller.decide(ReelReading(fish, position, 0, 800), now)
+                    if previous is not None and held != previous:
+                        switches += 1
+                    previous = held
+                    position += (right_speed if held else -left_speed) * .01
+                    errors.append(abs(fish - position))
+                self.assertLess(sum(errors) / len(errors), 25)
+                self.assertLess(max(errors), 50)
+                self.assertLess(switches, 300)
+
     def test_reel_controller_learns_unequal_left_and_right_speeds(self):
         controller = ReelController()
         position = 400.0

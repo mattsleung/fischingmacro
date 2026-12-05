@@ -206,14 +206,57 @@ class StageTests(unittest.TestCase):
         macro = self.make_macro(FakeVision(reel_after=3, prompt=(25, 35)))
         macro._do_shake()
         self.assertEqual(macro.state, self.macro_module.State.REEL)
-        self.assertEqual(macro.input.clicks, [(25, 35), (25, 35)])
+        self.assertEqual(macro.input.clicks, [(25, 35)])
 
-    def test_no_prompt_or_reel_stops_safely(self):
+    def test_no_prompt_or_reel_retries_cast_before_stopping(self):
         macro = self.make_macro(FakeVision(reel_after=999), timeout=-1)
+        macro._t["max_no_ui_retries"] = 1
+        macro._do_shake()
+        self.assertEqual(macro.state, self.macro_module.State.COOLDOWN)
+        self.assertTrue(macro.running)
+        self.assertTrue(macro.input.cleaned)
         macro._do_shake()
         self.assertEqual(macro.state, self.macro_module.State.IDLE)
         self.assertFalse(macro.running)
-        self.assertTrue(macro.input.cleaned)
+
+    def test_idle_shake_watchdog_recasts_before_long_timeout(self):
+        macro = self.make_macro(FakeVision(reel_after=999), timeout=45)
+        macro._t["shake_idle_retry_seconds"] = .12
+        clock = [0.0]
+        with patch.object(self.macro_module.time, "time", side_effect=lambda: clock[0]), \
+             patch.object(self.macro_module.time, "sleep",
+                          side_effect=lambda seconds: clock.__setitem__(0, clock[0] + seconds)):
+            macro._do_shake()
+        self.assertEqual(macro.state, self.macro_module.State.COOLDOWN)
+        self.assertTrue(macro.running)
+        self.assertLess(clock[0], 1.0)
+
+    def test_shake_clicks_are_spaced_out(self):
+        macro = self.make_macro(FakeVision(reel_after=12, prompt=(25, 35)))
+        macro._t["shake_idle_retry_seconds"] = 2
+        clock = [0.0]
+        with patch.object(self.macro_module.time, "time", side_effect=lambda: clock[0]), \
+             patch.object(self.macro_module.time, "sleep",
+                          side_effect=lambda seconds: clock.__setitem__(0, clock[0] + seconds)):
+            macro._do_shake()
+        self.assertEqual(macro.state, self.macro_module.State.REEL)
+        self.assertGreaterEqual(len(macro.input.clicks), 2)
+        self.assertLessEqual(len(macro.input.clicks), 3)
+
+    def test_f8_key_repeat_does_not_turn_macro_back_on(self):
+        macro = self.make_macro(FakeVision(reel_after=999))
+        macro.cfg["hotkeys"] = {"perfect_cast_once": "f7", "start_stop": "f8",
+                                 "quit": "f9"}
+        macro._start_stop_key_down = False
+        macro._one_cast_pending = False
+        macro._one_cast_active = False
+        key = types.SimpleNamespace(name="f8")
+        macro._on_key(key)
+        macro._on_key(key)
+        self.assertFalse(macro.running)
+        macro._on_release(key)
+        macro._on_key(key)
+        self.assertTrue(macro.running)
 
     def test_reel_holds_right_releases_left_and_on_lost_tracking(self):
         readings = [

@@ -47,7 +47,10 @@ CAST → WAIT FOR BITE → SHAKE (click the blue ring, if shown) → REEL (keep 
 1. **Cast** – clicks/holds at your cast point to throw the rod.
 2. **Shake** – the vision engine finds the blue/cyan circular "Shake!" prompt
    in its configured region and clicks its center. Some rods skip this prompt;
-   the macro can move directly to reeling when it sees the reel UI.
+   the macro can move directly to reeling when it sees the reel UI. Prompt
+   clicks are spaced apart so the game can respond. If neither prompt nor reel
+   UI appears for five seconds, it retries the cast up to three times before
+   pausing with an explanation in Terminal.
 3. **Reel** – it tracks the narrow fish line and wide control zone, which can
    turn dark red when it misses the fish. Holding left-click moves the zone
    right; releasing moves it left. The macro uses full input to catch up when
@@ -298,6 +301,7 @@ blocks fishing.
 | `cast.click_x_frac` / `click_y_frac` | Where the rod is cast (0..1 of screen). |
 | `shake.hsv_lower/upper` | Color of the blue/cyan "Shake!" ring; dark circular prompts are detected separately. |
 | `shake.min_blob_area` | Ignore blobs smaller than this (kills noise). |
+| `shake.click_interval_seconds` | Minimum pause between shake clicks. |
 | `reel.target_hsv_*` | Color of the narrow blue-gray fish line. |
 | `reel.control_hsv_*` | Color of the wide white control zone. |
 | `reel.control_dark_hsv_*` / `control_dark_wrap_hsv_*` | Both red hue ranges of the large moving bar after it misses the fish. |
@@ -309,6 +313,7 @@ blocks fishing.
 | `reel.catchup_frac` | Distance from the fish beyond which the macro holds or releases continuously to catch up. |
 | `reel.progress.enabled` | Experimental progress-bar detection; leave disabled until calibrated. |
 | `timings.*` | All the delays/timeouts, in seconds. |
+| `timings.shake_idle_retry_seconds` / `max_no_ui_retries` | How long to wait for shake/reel UI and how many casts to retry before pausing. Increase the wait for slow lure rods. |
 | `catch.region` | Where the caught-fish popup appears (for the HF brain). |
 | `catch.favorite_key` | Key to press on a good catch (Fisch's default: `f`). |
 | `catch.act_on_good` | Auto-press favorite key when HF says "good". |
