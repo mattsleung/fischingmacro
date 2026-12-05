@@ -61,11 +61,14 @@ class InputController:
     def tap(self, x: int, y: int, settle: float = 0.03) -> None:
         """Move to (x, y) and perform a single left click."""
         self.move(x, y)
-        time.sleep(0.01)
-        if _backend:
-            _backend.click()
-        else:
-            pyautogui.click()
+        # Give the game a frame to update which prompt is under the cursor.
+        time.sleep(0.025)
+        device = _backend or pyautogui
+        try:
+            device.mouseDown()
+            time.sleep(0.025)
+        finally:
+            device.mouseUp()
         if settle:
             time.sleep(settle)
 
