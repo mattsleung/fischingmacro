@@ -1,10 +1,11 @@
 # 🎣 Fisch AI Macro
 
-**Update 1.3 (Mac test build):** Fn+F7 and Fn+F8 now predict when the cast meter
-will reach the green top using its measured speed and a saved reaction lead.
-They read Amazing results and adjust that lead in small steps. This build has been
-checked against the supplied recording and in automated tests. Live Perfect
-results on your Mac still need your test.
+**Update 1.4 (Mac test build):** Reel tracking now follows the fish line when
+its color or visible length changes, keeps steering through brief missed
+readings, and checks for the reel track so scenery is not mistaken for the
+minigame. Balancing uses movement of both the fish and control bar. These
+changes were checked against supplied recordings and automated tests; live
+catch performance on your Mac still needs your test.
 
 A hands-free **autopilot** for the Roblox game **Fisch**. It watches your screen with
 a lightweight local vision engine and plays the whole fishing loop for you — cast,
@@ -47,15 +48,28 @@ CAST → WAIT FOR BITE → SHAKE (click the blue ring, if shown) → REEL (keep 
 2. **Shake** – the vision engine finds the blue/cyan circular "Shake!" prompt
    in its configured region and clicks its center. Some rods skip this prompt;
    the macro can move directly to reeling when it sees the reel UI.
-3. **Reel** – it tracks the narrow fish line and the wide white control zone.
-   Holding left-click moves the white zone right; releasing moves it left.
-   The macro tries to keep the white zone centered on the fish line.
+3. **Reel** – it tracks the narrow fish line and wide control zone, which can
+   turn dark red when it misses the fish. Holding left-click moves the zone
+   right; releasing moves it left. The macro uses full input to catch up when
+   far away and balances near the fish using their measured motion.
 4. **Grade (optional, cloud)** – it screenshots the caught-fish popup and asks the
    Hugging Face model whether it's a good/rare catch; if so, it presses your
    favorite key to keep it.
 
 Everything the vision engine looks for (screen regions + colors) lives in
 `config.json`, so you can tune it to any resolution or UI theme without editing code.
+
+### Reel troubleshooting
+
+If the bar still stops following the fish, set `debug.save_reel_frames` to
+`true` in `config.json`, restart the macro, and make one short fishing attempt.
+The `reel_debug` folder will contain up to 120 images of **only the reel area**,
+spaced at least 0.25 seconds apart. A green line marks the detected fish, a
+blue-orange line marks the control bar, and the text shows whether the macro
+held or released the mouse. A missing line means that marker was not detected
+in that frame. Set the option back to `false` after collecting the images;
+delete the folder when you no longer need it. The macro does not upload these
+images.
 
 ---
 

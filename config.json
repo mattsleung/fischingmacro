@@ -16,7 +16,7 @@
     "shake_scan_timeout_seconds": 45.0,
     "reel_timeout_seconds": 30.0,
     "loop_cooldown_seconds": 1.2,
-    "reel_tick_seconds": 0.015
+    "reel_tick_seconds": 0.008
   },
 
   "cast": {
@@ -46,8 +46,8 @@
     "comment": "Reeling minigame. Track the fish line and the large moving control bar. White means it overlaps the fish; dark red means it has missed. Hold left-click to move right; release to move left.",
     "region": { "x": 0.27, "y": 0.79, "w": 0.46, "h": 0.11 },
 
-    "target_hsv_lower": [103, 55, 55],
-    "target_hsv_upper": [115, 100, 110],
+    "target_hsv_lower": [103, 35, 50],
+    "target_hsv_upper": [125, 100, 115],
 
     "control_hsv_lower": [0, 0, 175],
     "control_hsv_upper": [180, 70, 255],
@@ -67,7 +67,8 @@
     "hold_bias": 0.5,
     "lookahead_seconds": 0.04,
     "pulse_seconds": 0.08,
-    "catchup_frac": 0.04
+    "catchup_frac": 0.04,
+    "recovery_seconds": 0.22
   },
 
   "catch": {
@@ -99,6 +100,7 @@
 
   "debug": {
     "save_frames": false,
+    "save_reel_frames": false,
     "print_state": true
   }
 }

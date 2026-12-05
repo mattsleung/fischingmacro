@@ -16,6 +16,7 @@ your resolution / UI theme without touching code (use calibrate.py to help).
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Optional, Tuple
 
 import cv2
@@ -70,10 +71,13 @@ class ReelController:
 
     def reset(self) -> None:
         self.last_x: Optional[float] = None
+        self.last_target_x: Optional[float] = None
         self.last_time: Optional[float] = None
         self.velocity = 0.0
+        self.target_velocity = 0.0
         self.pulse_start: Optional[float] = None
         self.last_action: Optional[bool] = None
+        self.last_duty = self.hold_bias
         self.right_speed: Optional[float] = None
         self.left_speed: Optional[float] = None
 
@@ -89,6 +93,10 @@ class ReelController:
                 # A bad detection must not produce a huge prediction.
                 measured = max(-span * 3, min(span * 3, measured))
                 self.velocity = 0.6 * self.velocity + 0.4 * measured
+                target_motion = (reading.target_x - self.last_target_x) / dt
+                target_motion = max(-span * .75, min(span * .75, target_motion))
+                self.target_velocity = (0.6 * self.target_velocity +
+                                        0.4 * target_motion)
                 if self.last_action is True and measured > 0:
                     self.right_speed = (measured if self.right_speed is None else
                                         .8 * self.right_speed + .2 * measured)
@@ -98,7 +106,9 @@ class ReelController:
                                        .8 * self.left_speed + .2 * speed)
             else:
                 self.velocity = 0.0
+                self.target_velocity = 0.0
         self.last_x = reading.control_x
+        self.last_target_x = reading.target_x
         self.last_time = now
 
         raw_error = (reading.target_x - reading.control_x) / span
@@ -107,23 +117,29 @@ class ReelController:
         if raw_error > self.catchup_frac:
             self.pulse_start = None
             self.last_action = True
+            self.last_duty = 1.0
             return True
         if raw_error < -self.catchup_frac:
             self.pulse_start = None
             self.last_action = False
+            self.last_duty = 0.0
             return False
+        # Brake before overshooting the fish, accounting for fish movement.
         anticipation = max(-self.catchup_frac * .5,
                            min(self.catchup_frac * .5,
-                               self.velocity * self.lookahead_seconds / span))
+                               (self.velocity - self.target_velocity) *
+                               self.lookahead_seconds / span))
         error = raw_error - anticipation
-        if error > self.deadzone_frac:
-            self.pulse_start = None
-            self.last_action = True
-            return True
         if error < -self.deadzone_frac:
             self.pulse_start = None
             self.last_action = False
+            self.last_duty = 0.0
             return False
+        if error > self.deadzone_frac:
+            self.pulse_start = None
+            self.last_action = True
+            self.last_duty = 1.0
+            return True
         if self.pulse_start is None:
             self.pulse_start = now
         if self.right_speed and self.left_speed:
@@ -131,11 +147,34 @@ class ReelController:
             duty = max(.15, min(.85, duty))
         else:
             duty = self.hold_bias
+        self.last_duty = duty
         if self.pulse_seconds <= 0:
             self.last_action = duty >= .5
             return self.last_action
         phase = ((now - self.pulse_start) % self.pulse_seconds) / self.pulse_seconds
         self.last_action = phase < duty
+        return self.last_action
+
+    def recover(self, reading: ReelReading, now: float,
+                grace_seconds: float = .22) -> Optional[bool]:
+        """Keep steering briefly through a missed detection without relearning speeds."""
+        if self.last_time is None or self.last_x is None or self.last_target_x is None:
+            return None
+        age = now - self.last_time
+        if age < 0 or age > grace_seconds:
+            return None
+        if reading.target_x is None and reading.control_x is None:
+            return self.last_action if age <= .08 else None
+        target = (reading.target_x if reading.target_x is not None else
+                  self.last_target_x + self.target_velocity * age)
+        control = (reading.control_x if reading.control_x is not None else
+                   self.last_x + self.velocity * age)
+        span = max(1.0, reading.region_right - reading.region_left)
+        error = (target - control) / span
+        if error > self.deadzone_frac:
+            self.last_action = True
+        elif error < -self.deadzone_frac:
+            self.last_action = False
         return self.last_action
 
 
@@ -347,17 +386,58 @@ class Vision:
         r = self.cfg["reel"]
         region = r["region"]
         frame = self.grab(region)
+        self._last_reel_frame = frame
         box = self._region_box(region)
         left = box["left"]
         right = box["left"] + box["width"]
+        if not self._reel_track_present(frame):
+            self._track_misses = getattr(self, "_track_misses", 0) + 1
+            if self._track_misses >= 3:
+                self._last_control_x = None
+                self._last_control_rect = None
+                self._last_target_x = None
+            return ReelReading(None, None, left, right)
+        self._track_misses = 0
         detection = self._control_bar(frame, r)
         if detection is None:
-            return ReelReading(None, None, left, right)
+            # The fish line can still be visible when the movable bar changes
+            # color or is briefly covered. Keep the two readings independent.
+            previous_bar = getattr(self, "_last_control_rect", None)
+            target_x = (self._fish_marker_x(frame, r, previous_bar, left)
+                        if previous_bar is not None else None)
+            return ReelReading(target_x, None, left, right)
         control, on_fish = detection
+        self._last_control_rect = control
         x, y, width, height = control
         control_x = left + x + width / 2
         target_x = self._fish_marker_x(frame, r, control, left)
         return ReelReading(target_x, control_x, left, right, on_fish)
+
+    def save_reel_debug(self, path: Path, reading: ReelReading,
+                        held: bool) -> None:
+        """Save only the reel crop, with measured positions and input marked."""
+        source = getattr(self, "_last_reel_frame", None)
+        if source is None:
+            return
+        frame = source.copy()
+        left = self._region_box(self.cfg["reel"]["region"])["left"]
+        for position, color in ((reading.target_x, (0, 255, 0)),
+                                (reading.control_x, (255, 180, 0))):
+            if position is not None:
+                x = round(position - left)
+                cv2.line(frame, (x, 0), (x, frame.shape[0] - 1), color, 2)
+        cv2.putText(frame, "HOLD RIGHT" if held else "RELEASE LEFT",
+                    (8, 20), cv2.FONT_HERSHEY_SIMPLEX, .5, (255, 255, 255), 1)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if not cv2.imwrite(str(path), frame):
+            raise OSError(f"Could not save reel debug frame to {path}")
+
+    @staticmethod
+    def _reel_track_present(frame: np.ndarray) -> bool:
+        """Require the broad dark track that sits behind both reel markers."""
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        band = gray[int(frame.shape[0] * .4):int(frame.shape[0] * .9)]
+        return bool(band.size and np.any(np.mean(band < 55, axis=1) >= .4))
 
     def _control_bar(self, frame: np.ndarray, settings: dict):
         """Find the large movable zone; dark red means it missed the fish."""
@@ -397,9 +477,15 @@ class Vision:
                       if abs(rect[0] + rect[2] / 2 - previous) < frame.shape[1] * .20]
             if nearby:
                 all_candidates = nearby
+                self._control_misses = 0
+            else:
+                self._control_misses = getattr(self, "_control_misses", 0) + 1
+                if self._control_misses <= 2:
+                    return None
         rect, on_fish = max(all_candidates,
                             key=lambda item: (item[1], item[0][2] * item[0][3]))
         self._last_control_x = rect[0] + rect[2] / 2
+        self._control_misses = 0
         return rect, on_fish
 
     def _fish_marker_x(self, frame: np.ndarray, settings: dict,
@@ -420,15 +506,28 @@ class Vision:
         candidates = []
         for contour in contours:
             x, y, width, height = cv2.boundingRect(contour)
-            if (height < max(10, bar_height * 0.8) or
+            if (height < max(8, bar_height * 0.25) or
                     width > max(20, bar_height * 1.5) or
                     y > bar_y + bar_height or y + height < bar_y):
                 continue
             candidates.append((contour, x, y, width, height))
         if not candidates:
+            self._target_misses = getattr(self, "_target_misses", 0) + 1
             return None
-        contour, x, y, width, height = max(candidates,
-                                           key=lambda item: item[4])
+        previous = getattr(self, "_last_target_x", None)
+        if previous is not None:
+            nearby = [item for item in candidates
+                      if abs(left_offset + item[1] + item[3] / 2 - previous)
+                      < frame.shape[1] * .18]
+            if nearby:
+                candidates = nearby
+            elif getattr(self, "_target_misses", 0) < 3:
+                self._target_misses = getattr(self, "_target_misses", 0) + 1
+                return None
+        contour, x, y, width, height = max(
+            candidates,
+            key=lambda item: (item[4] - (abs(left_offset + item[1] + item[3] / 2
+                                             - previous) * .05 if previous is not None else 0)))
         # The fish icon above the track may lean. Use the straight portion
         # crossing the bar to locate the actual line.
         isolated = np.zeros_like(mask)
@@ -437,8 +536,12 @@ class Vision:
                             x:x + width]
         positions = np.where(crossing > 0)[1]
         if positions.size == 0:
+            self._target_misses = getattr(self, "_target_misses", 0) + 1
             return None
-        return left_offset + x + float(np.median(positions))
+        target_x = left_offset + x + float(np.median(positions))
+        self._last_target_x = target_x
+        self._target_misses = 0
+        return target_x
 
     # ---- 3) progress bar -----------------------------------------------
     def read_progress(self) -> Optional[float]:

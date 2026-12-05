@@ -266,6 +266,37 @@ class StageTests(unittest.TestCase):
         self.assertEqual(macro.stats["catches"], 0)
         self.assertEqual(macro.state, self.macro_module.State.COOLDOWN)
 
+    def test_visible_control_bar_keeps_reel_attempt_alive_when_fish_is_missed(self):
+        class MissingFishVision:
+            calls = 0
+
+            def read_progress(self):
+                return None
+
+            def read_reel(self):
+                self.calls += 1
+                if self.calls == 1:
+                    return ReelReading(80, 20, 0, 100)
+                return ReelReading(None, 25, 0, 100)
+
+        vision = MissingFishVision()
+        macro = self.make_macro(vision)
+        macro.cfg["reel"] = {"progress": {"full_fraction": .85}}
+        macro._t.update({"reel_timeout_seconds": 1.0,
+                         "reel_tick_seconds": .1})
+        macro.stats = {"catches": 0}
+        clock = [0.0]
+
+        with patch.object(self.macro_module.time, "time", side_effect=lambda: clock[0]), \
+             patch.object(self.macro_module.time, "monotonic", side_effect=lambda: clock[0]), \
+             patch.object(self.macro_module.time, "sleep",
+                          side_effect=lambda seconds: clock.__setitem__(0, clock[0] + seconds)):
+            macro._do_reel()
+        self.assertGreaterEqual(vision.calls, 9)
+        self.assertGreaterEqual(macro.input.reel_actions.count("hold"), 2)
+        self.assertEqual(macro.stats["catches"], 0)
+        self.assertEqual(macro.state, self.macro_module.State.COOLDOWN)
+
 
 if __name__ == "__main__":
     unittest.main()

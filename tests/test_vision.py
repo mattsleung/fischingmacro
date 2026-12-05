@@ -1,6 +1,7 @@
 import json
 import math
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -103,6 +104,7 @@ class VisionTests(unittest.TestCase):
     def test_reel_tracks_dark_control_zone_after_white_zone(self):
         self.config["reel"]["region"] = {"x": 0, "y": 0, "w": 1, "h": 1}
         frame = np.full((400, 400, 3), (85, 75, 90), dtype=np.uint8)
+        cv2.rectangle(frame, (40, 300), (360, 326), (26, 22, 27), -1)
         cv2.rectangle(frame, (125, 301), (245, 325), (238, 238, 238), -1)
         cv2.rectangle(frame, (195, 290), (201, 332), (79, 65, 57), -1)
         self.vision.grab = lambda region: frame
@@ -129,6 +131,36 @@ class VisionTests(unittest.TestCase):
         self.assertAlmostEqual(reading.target_x, 328, delta=2)
         self.assertTrue(ReelController().decide(reading, 0.0))
 
+    def test_short_tinted_fish_line_is_still_tracked_off_bar(self):
+        self.config["reel"]["region"] = {"x": 0, "y": 0, "w": 1, "h": 1}
+        frame = np.full((400, 400, 3), (85, 75, 90), dtype=np.uint8)
+        cv2.rectangle(frame, (40, 300), (360, 326), (26, 22, 27), -1)
+        cv2.rectangle(frame, (70, 301), (190, 325), (37, 41, 74), -1)
+        tint = cv2.cvtColor(np.uint8([[[120, 45, 80]]]),
+                            cv2.COLOR_HSV2BGR)[0, 0]
+        cv2.rectangle(frame, (325, 306), (331, 319), tuple(map(int, tint)), -1)
+        self.vision.grab = lambda region: frame
+        reading = self.vision.read_reel()
+        self.assertTrue(reading.valid)
+        self.assertFalse(reading.on_fish)
+        self.assertAlmostEqual(reading.target_x, 328, delta=2)
+        self.assertTrue(ReelController().decide(reading, 0.0))
+
+    def test_debug_image_contains_only_reel_crop_and_detected_lines(self):
+        self.config["reel"]["region"] = {"x": 0, "y": 0, "w": 1, "h": 1}
+        frame = np.full((400, 400, 3), (85, 75, 90), dtype=np.uint8)
+        cv2.rectangle(frame, (40, 300), (360, 326), (26, 22, 27), -1)
+        cv2.rectangle(frame, (125, 301), (245, 325), (238, 238, 238), -1)
+        cv2.rectangle(frame, (195, 290), (201, 332), (79, 65, 57), -1)
+        self.vision.grab = lambda region: frame
+        reading = self.vision.read_reel()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "reel.png"
+            self.vision.save_reel_debug(path, reading, True)
+            debug = cv2.imread(str(path))
+        self.assertEqual(debug.shape, frame.shape)
+        self.assertEqual(tuple(debug[0, 198]), (0, 255, 0))
+
     def test_reel_rejects_missing_marker(self):
         self.config["reel"]["region"] = {"x": 0, "y": 0, "w": 1, "h": 1}
         frame = np.zeros((400, 400, 3), dtype=np.uint8)
@@ -145,6 +177,43 @@ class VisionTests(unittest.TestCase):
         reading = self.vision.read_reel()
         self.assertFalse(reading.valid)
         self.assertIsNone(reading.control_x)
+
+    def test_reel_does_not_mistake_floor_edge_for_game_bar(self):
+        self.config["reel"]["region"] = {"x": 0, "y": 0, "w": 1, "h": 1}
+        frame = np.full((400, 400, 3), (110, 95, 95), dtype=np.uint8)
+        cv2.rectangle(frame, (10, 300), (380, 335), (210, 205, 205), -1)
+        cv2.rectangle(frame, (45, 295), (50, 345), (79, 65, 57), -1)
+        self.vision.grab = lambda region: frame
+        self.assertFalse(self.vision.read_reel().valid)
+
+    def test_fish_line_stays_visible_when_control_bar_disappears(self):
+        self.config["reel"]["region"] = {"x": 0, "y": 0, "w": 1, "h": 1}
+        frame = np.full((400, 400, 3), (85, 75, 90), dtype=np.uint8)
+        cv2.rectangle(frame, (40, 300), (360, 326), (26, 22, 27), -1)
+        cv2.rectangle(frame, (125, 301), (245, 325), (238, 238, 238), -1)
+        cv2.rectangle(frame, (195, 290), (201, 332), (79, 65, 57), -1)
+        self.vision.grab = lambda region: frame
+        self.assertTrue(self.vision.read_reel().valid)
+        cv2.rectangle(frame, (125, 301), (245, 325), (26, 22, 27), -1)
+        reading = self.vision.read_reel()
+        self.assertIsNone(reading.control_x)
+        self.assertAlmostEqual(reading.target_x, 198, delta=2)
+
+    def test_one_missing_track_frame_does_not_erase_marker_history(self):
+        self.config["reel"]["region"] = {"x": 0, "y": 0, "w": 1, "h": 1}
+        frame = np.full((400, 400, 3), (85, 75, 90), dtype=np.uint8)
+        cv2.rectangle(frame, (40, 300), (360, 326), (26, 22, 27), -1)
+        cv2.rectangle(frame, (125, 301), (245, 325), (238, 238, 238), -1)
+        cv2.rectangle(frame, (195, 290), (201, 332), (79, 65, 57), -1)
+        self.vision.grab = lambda region: frame
+        self.assertTrue(self.vision.read_reel().valid)
+        previous = self.vision._last_target_x
+        self.vision.grab = lambda region: np.full_like(frame, (85, 75, 90))
+        self.assertFalse(self.vision.read_reel().valid)
+        self.assertEqual(self.vision._last_target_x, previous)
+        self.vision.read_reel()
+        self.vision.read_reel()
+        self.assertIsNone(self.vision._last_target_x)
 
     def test_reel_control_direction_and_deadzone(self):
         self.assertTrue(should_hold_reel(ReelReading(80, 20, 0, 100), 0.04, 0.5))
@@ -194,6 +263,51 @@ class VisionTests(unittest.TestCase):
         self.assertAlmostEqual(controller.right_speed, 100, delta=2)
         self.assertAlmostEqual(controller.left_speed, 300, delta=2)
         self.assertLess(abs(position - 400), 20)
+
+    def test_reel_recovery_keeps_chasing_fish_through_short_target_gap(self):
+        controller = ReelController()
+        self.assertTrue(controller.decide(ReelReading(80, 20, 0, 100), 0.0))
+        self.assertTrue(controller.recover(ReelReading(None, None, 0, 100), .05))
+        self.assertTrue(controller.recover(ReelReading(None, 25, 0, 100), .1))
+        self.assertIsNone(controller.recover(ReelReading(None, 25, 0, 100), .3))
+
+    def test_recovery_reduces_time_far_from_a_moving_fish(self):
+        def simulate(recover_missing):
+            controller = ReelController()
+            position = 300.0
+            far_frames = 0
+            total_distance = 0.0
+            for step in range(1200):
+                now = step * .01
+                fish = 350 if now < 2 else 650 if now < 5 else 430
+                missing = step > 3 and step % 13 in (0, 1)
+                reading = ReelReading(None if missing else fish, position, 0, 800)
+                if missing:
+                    if recover_missing:
+                        held = bool(controller.recover(reading, now))
+                    else:
+                        controller.reset()
+                        held = False
+                else:
+                    held = controller.decide(reading, now)
+                position += (220 if held else -170) * .01
+                distance = abs(fish - position)
+                total_distance += distance
+                far_frames += distance > 100
+            return total_distance / 1200, far_frames
+
+        reset_distance, reset_far = simulate(False)
+        recovery_distance, recovery_far = simulate(True)
+        self.assertLess(recovery_distance, reset_distance * .9)
+        self.assertLess(recovery_far, reset_far)
+
+    def test_balance_duty_favors_direction_of_small_error(self):
+        controller = ReelController(.015, .5, pulse_seconds=.06)
+        controller.decide(ReelReading(65, 50, 0, 800), 0.0)
+        self.assertGreater(controller.last_duty, .5)
+        controller.reset()
+        controller.decide(ReelReading(35, 50, 0, 800), 0.0)
+        self.assertLess(controller.last_duty, .5)
 
 
 if __name__ == "__main__":

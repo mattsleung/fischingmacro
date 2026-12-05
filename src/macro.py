@@ -291,6 +291,11 @@ class FischMacro:
     def _do_shake(self) -> None:
         self._log("scanning for shake prompt")
         self.vision._last_control_x = None
+        self.vision._control_misses = 0
+        self.vision._last_control_rect = None
+        self.vision._last_target_x = None
+        self.vision._target_misses = 0
+        self.vision._track_misses = 0
         deadline = time.time() + self._t["shake_scan_timeout_seconds"]
         clicks = 0
         reel_frames = 0
@@ -333,7 +338,7 @@ class FischMacro:
         tick = self._t["reel_tick_seconds"]
 
         deadline = time.time() + self._t["reel_timeout_seconds"]
-        last_valid = time.time()
+        last_ui_visible = time.time()
         seen_valid = False
         last_missing_log = 0.0
         empty_streak = 0
@@ -347,10 +352,19 @@ class FischMacro:
 
             reading = self.vision.read_reel()
             if not reading.valid:
-                self.input.release_left()
-                controller.reset()
-                empty_streak += 1
+                recovery = controller.recover(reading, time.monotonic(),
+                                              float(r.get("recovery_seconds", .22)))
+                held = recovery is True
+                if held:
+                    self.input.hold_left()
+                else:
+                    self.input.release_left()
+                self._maybe_save_reel_debug(reading, held)
+                empty_streak = empty_streak + 1 if (reading.control_x is None and
+                                                     reading.target_x is None) else 0
                 now = time.time()
+                if not empty_streak:
+                    last_ui_visible = now
                 if now - last_missing_log >= 5:
                     missing = []
                     if reading.target_x is None:
@@ -359,10 +373,11 @@ class FischMacro:
                         missing.append("control marker")
                     print(f"[REEL] Cannot see {', '.join(missing)}; check the reel region and colors.")
                     last_missing_log = now
-                # A lost bar can also mean a detection failure. Do not claim
-                # a catch unless an explicit completion signal was observed.
-                if seen_valid and now - last_valid > 0.6 and empty_streak > 8:
-                    print("[REEL] Bar disappeared; catch unconfirmed. Stopping this reel attempt.")
+                # A missing fish line while the control bar is still visible
+                # is a tracking gap, not the end of the minigame.
+                if seen_valid and now - last_ui_visible > 0.8 and empty_streak > 8:
+                    print("[REEL] Reel UI disappeared; catch unconfirmed. Stopping this reel attempt.")
+                    self.input.release_left()
                     self.state = State.COOLDOWN
                     return
                 time.sleep(tick)
@@ -370,12 +385,14 @@ class FischMacro:
 
             empty_streak = 0
             seen_valid = True
-            last_valid = time.time()
+            last_ui_visible = time.time()
 
-            if controller.decide(reading, time.monotonic()):
+            held = controller.decide(reading, time.monotonic())
+            if held:
                 self.input.hold_left()
             else:
                 self.input.release_left()
+            self._maybe_save_reel_debug(reading, held)
 
             time.sleep(tick)
 
@@ -386,6 +403,23 @@ class FischMacro:
             self.state = State.COOLDOWN
         else:
             self.state = State.IDLE
+
+    def _maybe_save_reel_debug(self, reading, held: bool) -> None:
+        if not self._debug.get("save_reel_frames", False):
+            return
+        now = time.monotonic()
+        saved = getattr(self, "_reel_debug_saved", 0)
+        if saved >= 120 or now < getattr(self, "_reel_debug_next", 0):
+            return
+        path = self._cast_feedback_dir / "reel_debug" / f"reel_{saved:03d}.png"
+        try:
+            self.vision.save_reel_debug(path, reading, held)
+        except Exception as exc:
+            print(f"[REEL] Could not save debug frame: {exc}")
+            self._debug["save_reel_frames"] = False
+            return
+        self._reel_debug_saved = saved + 1
+        self._reel_debug_next = now + .25
 
     # ---- helpers --------------------------------------------------------
     def _catch_done(self, reason: str) -> None:
