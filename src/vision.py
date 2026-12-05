@@ -160,6 +160,12 @@ class ReelController:
             duty = max(.15, min(.85, duty))
         else:
             duty = self.hold_bias
+        # The neutral duty only cancels the bar's left/right drift. Nudge it
+        # toward the fish even inside the deadzone so the fish stays nearer
+        # the center instead of waiting for a large error before correcting.
+        if self.deadzone_frac > 0:
+            duty += .2 * max(-1.0, min(1.0, error / self.deadzone_frac))
+        duty = max(.15, min(.85, duty))
         self.last_duty = duty
         if self.pulse_seconds <= 0:
             return self._set_action(duty >= .5, now)

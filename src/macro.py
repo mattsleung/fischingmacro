@@ -130,6 +130,7 @@ class FischMacro:
         if self.running:
             self.state = State.CAST
             self._shake_retries = 0
+            self._next_cooldown_seconds = None
             print("\n[▶] Autopilot ON — fishing started.")
         else:
             self.input.cleanup()
@@ -270,8 +271,12 @@ class FischMacro:
         elif self.state == State.REEL:
             self._do_reel()
         elif self.state == State.COOLDOWN:
-            self._log("cooldown")
-            self._sleep_interruptible(self._t["loop_cooldown_seconds"])
+            seconds = getattr(self, "_next_cooldown_seconds", None)
+            self._next_cooldown_seconds = None
+            if seconds is None:
+                seconds = self._t["loop_cooldown_seconds"]
+            self._log(f"waiting {seconds:g}s before next cast")
+            self._sleep_interruptible(seconds)
             if self.running:
                 self.state = State.CAST
 
@@ -418,8 +423,11 @@ class FischMacro:
                 # A missing fish line while the control bar is still visible
                 # is a tracking gap, not the end of the minigame.
                 if seen_valid and now - last_ui_visible > 0.8 and empty_streak > 8:
-                    print("[REEL] Reel UI disappeared; catch unconfirmed. Stopping this reel attempt.")
+                    print("[REEL] Reel UI disappeared; catch unconfirmed. "
+                          "Waiting for the catch animation, then casting again.")
                     self.input.release_left()
+                    self._next_cooldown_seconds = self._t.get(
+                        "post_reel_cooldown_seconds", 3.5)
                     self.state = State.COOLDOWN
                     return
                 time.sleep(tick)
@@ -442,6 +450,8 @@ class FischMacro:
         self.input.release_left()
         if self.running:
             print("[REEL] Timed out; catch not confirmed. Check marker detection and timing.")
+            self._next_cooldown_seconds = self._t.get(
+                "post_reel_cooldown_seconds", 3.5)
             self.state = State.COOLDOWN
         else:
             self.state = State.IDLE
@@ -473,6 +483,8 @@ class FischMacro:
               f"| casts={self.stats['casts']} | good={self.stats['good']} "
               f"| ~{rate:.0f}/hr")
         self._evaluate_catch()
+        self._next_cooldown_seconds = self._t.get(
+            "post_reel_cooldown_seconds", 3.5)
         self.state = State.COOLDOWN
 
     def _evaluate_catch(self) -> None:

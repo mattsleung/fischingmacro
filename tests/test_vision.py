@@ -392,10 +392,10 @@ class VisionTests(unittest.TestCase):
 
     def test_balance_duty_favors_direction_of_small_error(self):
         controller = ReelController(.015, .5, pulse_seconds=.06)
-        controller.decide(ReelReading(65, 50, 0, 800), 0.0)
+        controller.decide(ReelReading(55, 50, 0, 800), 0.0)
         self.assertGreater(controller.last_duty, .5)
         controller.reset()
-        controller.decide(ReelReading(35, 50, 0, 800), 0.0)
+        controller.decide(ReelReading(45, 50, 0, 800), 0.0)
         self.assertLess(controller.last_duty, .5)
 
 

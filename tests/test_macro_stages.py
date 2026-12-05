@@ -292,6 +292,26 @@ class StageTests(unittest.TestCase):
         macro._do_reel()
         self.assertEqual(macro.stats["catches"], 0)
         self.assertEqual(macro.state, self.macro_module.State.COOLDOWN)
+        self.assertEqual(macro._next_cooldown_seconds, 3.5)
+
+    def test_post_reel_wait_is_followed_by_another_cast(self):
+        macro = self.make_macro(FakeVision(reel_after=999))
+        macro.vision.frac_to_abs_point = lambda x, y: (50, 60)
+        macro.cfg["cast"] = {"click_x_frac": .5, "click_y_frac": .6}
+        macro._t.update({"loop_cooldown_seconds": 1.2,
+                         "post_reel_cooldown_seconds": 3.5,
+                         "cast_hold_seconds": .2})
+        macro._next_cooldown_seconds = 3.5
+        macro.state = self.macro_module.State.COOLDOWN
+        macro.alive = True
+        macro.stats = {"casts": 0}
+        with patch.object(macro, "_sleep_interruptible") as sleep:
+            macro._step()
+            self.assertEqual(macro.state, self.macro_module.State.CAST)
+            macro._step()
+        self.assertEqual([call.args[0] for call in sleep.call_args_list], [3.5, .2])
+        self.assertEqual(macro.state, self.macro_module.State.WAIT_BITE)
+        self.assertEqual(macro.stats["casts"], 1)
 
     def test_lost_reel_bar_does_not_claim_a_catch(self):
         class VanishingVision:

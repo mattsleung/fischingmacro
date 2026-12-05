@@ -54,7 +54,9 @@ CAST → WAIT FOR BITE → SHAKE (click the blue ring, if shown) → REEL (keep 
 3. **Reel** – it tracks the narrow fish line and wide control zone, which can
    turn dark red when it misses the fish. Holding left-click moves the zone
    right; releasing moves it left. The macro uses full input to catch up when
-   far away and balances near the fish using their measured motion.
+   far away and uses smaller corrections near the center of the fish. After the
+   reel UI disappears, it waits for the catch animation before casting again.
+   If that cast is not accepted, the shake/reel watchdog retries it.
 4. **Grade (optional, cloud)** – it screenshots the caught-fish popup and asks the
    Hugging Face model whether it's a good/rare catch; if so, it presses your
    favorite key to keep it.
@@ -314,6 +316,7 @@ blocks fishing.
 | `reel.progress.enabled` | Experimental progress-bar detection; leave disabled until calibrated. |
 | `timings.*` | All the delays/timeouts, in seconds. |
 | `timings.shake_idle_retry_seconds` / `max_no_ui_retries` | How long to wait for shake/reel UI and how many casts to retry before pausing. Increase the wait for slow lure rods. |
+| `timings.post_reel_cooldown_seconds` | Wait after the reel bar disappears before attempting the next cast. |
 | `catch.region` | Where the caught-fish popup appears (for the HF brain). |
 | `catch.favorite_key` | Key to press on a good catch (Fisch's default: `f`). |
 | `catch.act_on_good` | Auto-press favorite key when HF says "good". |
