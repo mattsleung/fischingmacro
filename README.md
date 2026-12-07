@@ -47,10 +47,11 @@ CAST → WAIT FOR BITE → SHAKE (click the blue ring, if shown) → REEL (keep 
 1. **Cast** – clicks/holds at your cast point to throw the rod.
 2. **Shake** – the vision engine finds the blue/cyan circular "Shake!" prompt
    in its configured region and clicks its center. Some rods skip this prompt;
-   the macro can move directly to reeling when it sees the reel UI. Prompt
-   clicks are spaced apart so the game can respond. If neither prompt nor reel
-   UI appears for five seconds, it retries the cast up to three times before
-   pausing with an explanation in Terminal.
+   the macro can move directly to reeling when it sees the large reel track or
+   its markers. It waits briefly for both the fish line and control bar before
+   moving the mouse. Prompt clicks are spaced apart so the game can respond.
+   If neither prompt nor reel UI appears for five seconds, it retries the cast
+   up to three times before pausing with an explanation in Terminal.
 3. **Reel** – it tracks the narrow fish line and wide control zone, which can
    turn dark red when it misses the fish. Holding left-click moves the zone
    right; releasing moves it left. The macro uses full input to catch up when
@@ -317,6 +318,8 @@ blocks fishing.
 | `timings.*` | All the delays/timeouts, in seconds. |
 | `timings.shake_idle_retry_seconds` / `max_no_ui_retries` | How long to wait for shake/reel UI and how many casts to retry before pausing. Increase the wait for slow lure rods. |
 | `timings.post_reel_cooldown_seconds` | Wait after the reel bar disappears before attempting the next cast. |
+| `timings.reel_start_timeout_seconds` | Return to shake detection when a reel handoff was false and the large track is absent. |
+| `timings.reel_marker_timeout_seconds` | Pause with a calibration hint if the large track remains visible but its fish/control markers cannot be read. |
 | `catch.region` | Where the caught-fish popup appears (for the HF brain). |
 | `catch.favorite_key` | Key to press on a good catch (Fisch's default: `f`). |
 | `catch.act_on_good` | Auto-press favorite key when HF says "good". |

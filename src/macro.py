@@ -30,6 +30,7 @@ import os
 import sys
 import threading
 import time
+from collections import deque
 from datetime import datetime, timezone
 from enum import Enum, auto
 from pathlib import Path
@@ -328,21 +329,26 @@ class FischMacro:
         last_activity = time.time()
         next_click_at = 0.0
         clicks = 0
-        reel_frames = 0
+        reel_evidence = deque(maxlen=3)
+        track_evidence = deque(maxlen=3)
         settle = self.cfg["shake"].get("click_settle_seconds", 0.05)
         click_interval = max(0.05, float(self.cfg["shake"].get(
             "click_interval_seconds", 0.18)))
         idle_retry = float(self._t.get("shake_idle_retry_seconds", 5.0))
 
         while self.running and time.time() < deadline:
-            # A fast rod may open the reel bar before the shake search expires.
-            # Require several consecutive readings to avoid a one-frame match.
-            reel_frames = reel_frames + 1 if self.vision.read_reel().valid else 0
-            if reel_frames >= 3:
-                self._shake_retries = 0
+            # The large reel track and one marker can appear before the fish
+            # line and control bar are both readable. Two nearby partial
+            # readings are enough to hand off; reel mode waits for both.
+            reading = self.vision.read_reel()
+            reel_evidence.append(reading.target_x is not None or
+                                 reading.control_x is not None)
+            track_evidence.append(reading.track_visible)
+            if sum(reel_evidence) >= 2 or sum(track_evidence) >= 3:
+                print("[SHAKE] Reel UI detected; starting reel control.")
                 self.state = State.REEL
                 return
-            if reel_frames:
+            if reel_evidence[-1] or track_evidence[-1]:
                 # Do not click a lingering prompt while confirming the reel UI.
                 time.sleep(0.03)
                 continue
@@ -385,9 +391,11 @@ class FischMacro:
         tick = self._t["reel_tick_seconds"]
 
         deadline = time.time() + self._t["reel_timeout_seconds"]
-        last_ui_visible = time.time()
+        entered_at = time.time()
+        last_ui_visible = entered_at
+        last_valid_at = entered_at
         seen_valid = False
-        last_missing_log = 0.0
+        last_missing_log = entered_at
         empty_streak = 0
 
         while self.running and time.time() < deadline:
@@ -407,11 +415,28 @@ class FischMacro:
                 else:
                     self.input.release_left()
                 self._maybe_save_reel_debug(reading, held)
-                empty_streak = empty_streak + 1 if (reading.control_x is None and
-                                                     reading.target_x is None) else 0
+                empty_streak = empty_streak + 1 if (
+                    not reading.track_visible and reading.control_x is None and
+                    reading.target_x is None) else 0
                 now = time.time()
                 if not empty_streak:
                     last_ui_visible = now
+                if (reading.track_visible and
+                        now - last_valid_at >= self._t.get(
+                            "reel_marker_timeout_seconds", 6.0)):
+                    print("[REEL] Large reel bar is visible, but the fish line or "
+                          "control bar cannot be tracked. Paused; check reel colors "
+                          "and region in config.json.")
+                    self.input.cleanup()
+                    self.running = False
+                    self.state = State.IDLE
+                    return
+                if (not seen_valid and now - last_ui_visible >= self._t.get(
+                        "reel_start_timeout_seconds", 2.5)):
+                    print("[REEL] Reel markers did not settle; checking shake stage again.")
+                    self.input.release_left()
+                    self.state = State.SHAKE
+                    return
                 if now - last_missing_log >= 5:
                     missing = []
                     if reading.target_x is None:
@@ -435,6 +460,8 @@ class FischMacro:
 
             empty_streak = 0
             seen_valid = True
+            last_valid_at = time.time()
+            self._shake_retries = 0
             last_ui_visible = time.time()
 
             held = controller.decide(reading, time.monotonic())

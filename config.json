@@ -17,6 +17,8 @@
     "shake_idle_retry_seconds": 5.0,
     "max_no_ui_retries": 3,
     "reel_timeout_seconds": 30.0,
+    "reel_start_timeout_seconds": 2.5,
+    "reel_marker_timeout_seconds": 6.0,
     "loop_cooldown_seconds": 1.2,
     "post_reel_cooldown_seconds": 3.5,
     "reel_tick_seconds": 0.008

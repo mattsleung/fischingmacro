@@ -31,6 +31,7 @@ class ReelReading:
     region_left: int
     region_right: int
     on_fish: Optional[bool] = None  # white/overlapping; dark red means a miss
+    track_visible: bool = False     # broad reel track behind both markers
 
     @property
     def valid(self) -> bool:
@@ -181,7 +182,11 @@ class ReelController:
         if age < 0 or age > grace_seconds:
             return None
         if reading.target_x is None and reading.control_x is None:
-            return self.last_action if age <= .08 else None
+            # The track can remain visible while effects briefly obscure
+            # both markers. Keep the previous direction for a short window;
+            # once the track is gone, release sooner for the catch transition.
+            limit = .18 if reading.track_visible else .08
+            return self.last_action if age <= limit else None
         target = (reading.target_x if reading.target_x is not None else
                   self.last_target_x + self.target_velocity * age)
         control = (reading.control_x if reading.control_x is not None else
@@ -424,13 +429,14 @@ class Vision:
             previous_bar = getattr(self, "_last_control_rect", None)
             target_x = (self._fish_marker_x(frame, r, previous_bar, left)
                         if previous_bar is not None else None)
-            return ReelReading(target_x, None, left, right)
+            return ReelReading(target_x, None, left, right, track_visible=True)
         control, on_fish = detection
         self._last_control_rect = control
         x, y, width, height = control
         control_x = left + x + width / 2
         target_x = self._fish_marker_x(frame, r, control, left)
-        return ReelReading(target_x, control_x, left, right, on_fish)
+        return ReelReading(target_x, control_x, left, right, on_fish,
+                           track_visible=True)
 
     def save_reel_debug(self, path: Path, reading: ReelReading,
                         held: bool) -> None:

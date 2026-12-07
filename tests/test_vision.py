@@ -234,6 +234,15 @@ class VisionTests(unittest.TestCase):
         self.assertFalse(reading.valid)
         self.assertIsNone(reading.control_x)
 
+    def test_large_reel_track_is_visible_before_markers_appear(self):
+        self.config["reel"]["region"] = {"x": 0, "y": 0, "w": 1, "h": 1}
+        frame = np.full((400, 400, 3), (85, 75, 90), dtype=np.uint8)
+        cv2.rectangle(frame, (40, 300), (360, 326), (26, 22, 27), -1)
+        self.vision.grab = lambda region: frame
+        reading = self.vision.read_reel()
+        self.assertTrue(reading.track_visible)
+        self.assertFalse(reading.valid)
+
     def test_reel_does_not_mistake_floor_edge_for_game_bar(self):
         self.config["reel"]["region"] = {"x": 0, "y": 0, "w": 1, "h": 1}
         frame = np.full((400, 400, 3), (110, 95, 95), dtype=np.uint8)
@@ -358,6 +367,10 @@ class VisionTests(unittest.TestCase):
         self.assertTrue(controller.decide(ReelReading(80, 20, 0, 100), 0.0))
         self.assertTrue(controller.recover(ReelReading(None, None, 0, 100), .05))
         self.assertTrue(controller.recover(ReelReading(None, 25, 0, 100), .1))
+        self.assertTrue(controller.recover(ReelReading(
+            None, None, 0, 100, track_visible=True), .12))
+        self.assertIsNone(controller.recover(ReelReading(
+            None, None, 0, 100, track_visible=True), .2))
         self.assertIsNone(controller.recover(ReelReading(None, 25, 0, 100), .3))
 
     def test_recovery_reduces_time_far_from_a_moving_fish(self):

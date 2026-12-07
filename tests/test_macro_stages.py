@@ -202,6 +202,38 @@ class StageTests(unittest.TestCase):
         self.assertEqual(macro.state, self.macro_module.State.REEL)
         self.assertEqual(macro.input.clicks, [])
 
+    def test_partial_reel_markers_end_shake_before_both_are_visible(self):
+        class AppearingReel:
+            def __init__(self):
+                self.readings = iter([
+                    ReelReading(None, None, 0, 100),
+                    ReelReading(None, 60, 0, 100),
+                    ReelReading(80, None, 0, 100),
+                ])
+
+            def read_reel(self):
+                return next(self.readings)
+
+            def find_shake_click(self):
+                return None
+
+        macro = self.make_macro(AppearingReel())
+        macro._do_shake()
+        self.assertEqual(macro.state, self.macro_module.State.REEL)
+        self.assertEqual(macro.input.clicks, [])
+
+    def test_large_reel_track_alone_ends_shake_after_three_frames(self):
+        class TrackOnlyVision:
+            def read_reel(self):
+                return ReelReading(None, None, 0, 100, track_visible=True)
+
+            def find_shake_click(self):
+                return None
+
+        macro = self.make_macro(TrackOnlyVision())
+        macro._do_shake()
+        self.assertEqual(macro.state, self.macro_module.State.REEL)
+
     def test_prompt_is_clicked_until_reel_appears(self):
         macro = self.make_macro(FakeVision(reel_after=3, prompt=(25, 35)))
         macro._do_shake()
@@ -294,6 +326,28 @@ class StageTests(unittest.TestCase):
         self.assertEqual(macro.state, self.macro_module.State.COOLDOWN)
         self.assertEqual(macro._next_cooldown_seconds, 3.5)
 
+    def test_false_reel_handoff_returns_to_shake_before_recast(self):
+        class NoReel:
+            def read_progress(self):
+                return None
+
+            def read_reel(self):
+                return ReelReading(None, None, 0, 100)
+
+        macro = self.make_macro(NoReel())
+        macro.cfg["reel"] = {"progress": {"full_fraction": .85}}
+        macro._t.update({"reel_timeout_seconds": 30,
+                         "reel_start_timeout_seconds": .15,
+                         "reel_tick_seconds": .05})
+        clock = [0.0]
+        with patch.object(self.macro_module.time, "time", side_effect=lambda: clock[0]), \
+             patch.object(self.macro_module.time, "sleep",
+                          side_effect=lambda seconds: clock.__setitem__(0, clock[0] + seconds)):
+            macro._do_reel()
+        self.assertEqual(macro.state, self.macro_module.State.SHAKE)
+        self.assertTrue(macro.running)
+        self.assertLess(clock[0], 1)
+
     def test_post_reel_wait_is_followed_by_another_cast(self):
         macro = self.make_macro(FakeVision(reel_after=999))
         macro.vision.frac_to_abs_point = lambda x, y: (50, 60)
@@ -340,6 +394,60 @@ class StageTests(unittest.TestCase):
             macro._do_reel()
         self.assertEqual(macro.stats["catches"], 0)
         self.assertEqual(macro.state, self.macro_module.State.COOLDOWN)
+
+    def test_visible_large_track_does_not_end_reeling_during_marker_gap(self):
+        class TrackWithMissingMarkers:
+            calls = 0
+
+            def read_progress(self):
+                return None
+
+            def read_reel(self):
+                self.calls += 1
+                if self.calls == 1 or self.calls > 12:
+                    return ReelReading(50, 50, 0, 100, track_visible=True)
+                return ReelReading(None, None, 0, 100, track_visible=True)
+
+        vision = TrackWithMissingMarkers()
+        macro = self.make_macro(vision)
+        macro.cfg["reel"] = {"progress": {"full_fraction": .85}}
+        macro._t.update({"reel_timeout_seconds": 3, "reel_tick_seconds": .1})
+        clock = [0.0]
+
+        def advance(seconds):
+            clock[0] += seconds
+            if vision.calls >= 14:
+                macro.running = False
+
+        with patch.object(self.macro_module.time, "time", side_effect=lambda: clock[0]), \
+             patch.object(self.macro_module.time, "monotonic", side_effect=lambda: clock[0]), \
+             patch.object(self.macro_module.time, "sleep", side_effect=advance):
+            macro._do_reel()
+        self.assertGreaterEqual(vision.calls, 14)
+        self.assertEqual(macro.state, self.macro_module.State.IDLE)
+
+    def test_large_track_without_readable_markers_pauses_in_reel(self):
+        class UnreadableReel:
+            def read_progress(self):
+                return None
+
+            def read_reel(self):
+                return ReelReading(None, None, 0, 100, track_visible=True)
+
+        macro = self.make_macro(UnreadableReel())
+        macro.cfg["reel"] = {"progress": {"full_fraction": .85}}
+        macro._t.update({"reel_timeout_seconds": 30,
+                         "reel_start_timeout_seconds": .15,
+                         "reel_marker_timeout_seconds": .3,
+                         "reel_tick_seconds": .05})
+        clock = [0.0]
+        with patch.object(self.macro_module.time, "time", side_effect=lambda: clock[0]), \
+             patch.object(self.macro_module.time, "sleep",
+                          side_effect=lambda seconds: clock.__setitem__(0, clock[0] + seconds)):
+            macro._do_reel()
+        self.assertFalse(macro.running)
+        self.assertEqual(macro.state, self.macro_module.State.IDLE)
+        self.assertTrue(macro.input.cleaned)
 
     def test_visible_control_bar_keeps_reel_attempt_alive_when_fish_is_missed(self):
         class MissingFishVision:
