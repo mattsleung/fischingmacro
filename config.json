@@ -1,48 +1,66 @@
 {
   "monitor": 1,
   "hotkeys": {
+    "perfect_cast_once": "f7",
     "start_stop": "f8",
     "quit": "f9"
   },
   "timings": {
     "cast_hold_seconds": 0.35,
     "perfect_cast_hold_seconds": 0.35,
+    "perfect_cast_max_hold_seconds": 4.5,
+    "perfect_cast_target_fill": 0.995,
+    "perfect_cast_lead_ms": 25,
+    "perfect_cast_max_meter_speed_per_s": 4,
     "wait_after_cast_seconds": 1.0,
     "shake_scan_timeout_seconds": 45.0,
+    "shake_idle_retry_seconds": 5.0,
+    "max_no_ui_retries": 3,
     "reel_timeout_seconds": 30.0,
+    "reel_start_timeout_seconds": 2.5,
+    "reel_marker_timeout_seconds": 6.0,
     "loop_cooldown_seconds": 1.2,
-    "reel_tick_seconds": 0.015
+    "post_reel_cooldown_seconds": 3.5,
+    "reel_tick_seconds": 0.008
   },
 
   "cast": {
-    "comment": "Where to click to throw the rod. Usually the center of the screen. Values are 0..1 fractions of the screen.",
+    "comment": "Where to click to throw the rod and where to watch its vertical power meter. Values are 0..1 fractions of the screen.",
     "click_x_frac": 0.5,
-    "click_y_frac": 0.6
+    "click_y_frac": 0.6,
+    "meter_region": { "x": 0.52, "y": 0.35, "w": 0.15, "h": 0.35 },
+    "meter_bottom_y_frac": 0.65
   },
 
   "perfect_cast": {
-    "comment": "One-shot cast window only. Countdown gives you time to refocus Roblox; hold time needs calibration for a Perfect result.",
-    "focus_delay_seconds": 3
+    "comment": "The one-shot window uses the countdown; Fn+F7 reads result text above the character when Tesseract is installed.",
+    "focus_delay_seconds": 3,
+    "result_region": { "x": 0.44, "y": 0.38, "w": 0.14, "h": 0.05 }
   },
 
   "shake": {
     "comment": "Region (0..1 fractions) scanned for a blue/cyan ring or a dark circular Shake prompt. The macro clicks its center.",
-    "region": { "x": 0.20, "y": 0.20, "w": 0.60, "h": 0.68 },
+    "region": { "x": 0.08, "y": 0.15, "w": 0.84, "h": 0.73 },
     "hsv_lower": [80, 70, 120],
     "hsv_upper": [130, 255, 255],
     "min_blob_area": 350,
-    "click_settle_seconds": 0.05
+    "click_settle_seconds": 0.05,
+    "click_interval_seconds": 0.18
   },
 
   "reel": {
-    "comment": "Reeling minigame. Track the narrow blue-gray fish line and the wide white control zone. Hold left-click to move the white zone right; release to move left.",
+    "comment": "Reeling minigame. Track the fish line and the large moving control bar. White means it overlaps the fish; dark red means it has missed. Hold left-click to move right; release to move left.",
     "region": { "x": 0.27, "y": 0.79, "w": 0.46, "h": 0.11 },
 
-    "target_hsv_lower": [103, 55, 55],
-    "target_hsv_upper": [115, 100, 110],
+    "target_hsv_lower": [103, 35, 50],
+    "target_hsv_upper": [125, 100, 115],
 
     "control_hsv_lower": [0, 0, 175],
     "control_hsv_upper": [180, 70, 255],
+    "control_dark_hsv_lower": [0, 80, 35],
+    "control_dark_hsv_upper": [15, 200, 150],
+    "control_dark_wrap_hsv_lower": [160, 70, 35],
+    "control_dark_wrap_hsv_upper": [180, 220, 150],
 
     "progress": {
       "comment": "Experimental progress detection; leave disabled until calibrated for your screen.",
@@ -53,11 +71,13 @@
       "enabled": false
     },
 
-    "deadzone_frac": 0.01,
+    "deadzone_frac": 0.02,
     "hold_bias": 0.5,
     "lookahead_seconds": 0.04,
-    "pulse_seconds": 0.08,
-    "catchup_frac": 0.04
+    "pulse_seconds": 0.12,
+    "min_switch_seconds": 0.04,
+    "catchup_frac": 0.04,
+    "recovery_seconds": 0.4
   },
 
   "catch": {
@@ -89,6 +109,7 @@
 
   "debug": {
     "save_frames": false,
+    "save_reel_frames": false,
     "print_state": true
   }
 }
