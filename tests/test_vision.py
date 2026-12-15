@@ -113,6 +113,51 @@ class VisionTests(unittest.TestCase):
         self.assertAlmostEqual(reading.target_x, 198, delta=2)
         self.assertTrue(reading.on_fish)
 
+    def test_reel_steers_with_both_markers_on_light_track(self):
+        self.config["reel"]["region"] = {"x": 0, "y": 0, "w": 1, "h": 1}
+        frame = np.full((400, 400, 3), (135, 130, 125), dtype=np.uint8)
+        cv2.rectangle(frame, (40, 300), (360, 326), (90, 85, 80), -1)
+        cv2.rectangle(frame, (125, 301), (245, 325), (238, 238, 238), -1)
+        cv2.rectangle(frame, (275, 290), (280, 332), (79, 65, 57), -1)
+        self.vision.grab = lambda region: frame
+        self.assertFalse(self.vision._reel_track_present(frame))
+        reading = self.vision.read_reel()
+        self.assertTrue(reading.valid)
+        self.assertFalse(reading.track_visible)
+        self.assertAlmostEqual(reading.control_x, 185, delta=2)
+        self.assertAlmostEqual(reading.target_x, 277, delta=2)
+        self.assertTrue(ReelController(.02, .5).decide(reading, 0.0))
+
+    def test_light_track_without_fish_does_not_start_reel(self):
+        self.config["reel"]["region"] = {"x": 0, "y": 0, "w": 1, "h": 1}
+        frame = np.full((400, 400, 3), (135, 130, 125), dtype=np.uint8)
+        cv2.rectangle(frame, (40, 300), (360, 326), (90, 85, 80), -1)
+        cv2.rectangle(frame, (125, 301), (245, 325), (238, 238, 238), -1)
+        self.vision.grab = lambda region: frame
+        reading = self.vision.read_reel()
+        self.assertFalse(reading.valid)
+        self.assertFalse(reading.track_visible)
+
+    def test_narrow_dark_track_still_starts_reel_control(self):
+        self.config["reel"]["region"] = {"x": 0, "y": 0, "w": 1, "h": 1}
+        frame = np.full((400, 400, 3), (85, 75, 90), dtype=np.uint8)
+        cv2.rectangle(frame, (80, 300), (320, 326), (29, 27, 34), -1)
+        cv2.rectangle(frame, (125, 301), (245, 325), (238, 238, 238), -1)
+        cv2.rectangle(frame, (275, 290), (280, 332), (79, 65, 57), -1)
+        self.vision.grab = lambda region: frame
+        reading = self.vision.read_reel()
+        self.assertTrue(reading.track_visible)
+        self.assertTrue(reading.valid)
+        self.assertTrue(ReelController(.02, .5).decide(reading, 0.0))
+
+    def test_black_capture_is_not_reel_track(self):
+        self.config["reel"]["region"] = {"x": 0, "y": 0, "w": 1, "h": 1}
+        frame = np.zeros((400, 400, 3), dtype=np.uint8)
+        self.vision.grab = lambda region: frame
+        reading = self.vision.read_reel()
+        self.assertFalse(reading.track_visible)
+        self.assertFalse(reading.valid)
+
     def test_reel_tracks_dark_control_zone_after_white_zone(self):
         self.config["reel"]["region"] = {"x": 0, "y": 0, "w": 1, "h": 1}
         frame = np.full((400, 400, 3), (85, 75, 90), dtype=np.uint8)

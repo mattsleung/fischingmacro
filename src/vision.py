@@ -415,6 +415,20 @@ class Vision:
         left = box["left"]
         right = box["left"] + box["width"]
         if not self._reel_track_present(frame):
+            # On a bright scene the translucent track can lose its dark
+            # background, even though the control zone and fish line remain
+            # visible. Require the pale control zone, the fish marker, and a
+            # horizontal band behind the zone so scenery cannot start reeling.
+            detection = self._control_bar(frame, r)
+            if detection is not None:
+                control, on_fish = detection
+                x, y, width, height = control
+                if on_fish and self._light_reel_track_present(frame, control):
+                    target_x = self._fish_marker_x(frame, r, control, left)
+                    if target_x is not None:
+                        self._track_misses = 0
+                        return ReelReading(target_x, left + x + width / 2,
+                                           left, right, on_fish)
             self._track_misses = getattr(self, "_track_misses", 0) + 1
             if self._track_misses >= 3:
                 self._last_control_x = None
@@ -459,10 +473,35 @@ class Vision:
 
     @staticmethod
     def _reel_track_present(frame: np.ndarray) -> bool:
-        """Require the broad dark track that sits behind both reel markers."""
+        """Find the dark horizontal reel track without accepting a blank screen."""
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-        band = gray[int(frame.shape[0] * .4):int(frame.shape[0] * .9)]
-        return bool(band.size and np.any(np.mean(band < 55, axis=1) >= .4))
+        dark_per_row = np.mean(gray < 55, axis=1)
+        band = dark_per_row[int(frame.shape[0] * .4):int(frame.shape[0] * .9)]
+        if not band.size:
+            return False
+        peak = float(np.max(band))
+        surrounding = float(np.median(dark_per_row[:max(1, int(frame.shape[0] * .25))]))
+        return .28 <= peak <= .9 and peak - surrounding >= .18
+
+    @staticmethod
+    def _light_reel_track_present(frame: np.ndarray, control: tuple) -> bool:
+        """Check for a lighter track extending beyond a pale control zone."""
+        x, y, width, height = control
+        if width >= frame.shape[1] * .65 or y < 12:
+            return False
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        center_y = min(gray.shape[0] - 1, y + height // 2)
+        above_y = y - 12
+        sides = ((max(0, x - 40), max(0, x - 8)),
+                 (min(gray.shape[1], x + width + 8),
+                  min(gray.shape[1], x + width + 40)))
+        for start, end in sides:
+            if end - start < 12:
+                continue
+            if (np.median(gray[above_y, start:end]) -
+                    np.median(gray[center_y, start:end]) >= 12):
+                return True
+        return False
 
     def _control_bar(self, frame: np.ndarray, settings: dict):
         """Find the large movable zone; dark red means it missed the fish."""

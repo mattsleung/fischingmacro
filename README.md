@@ -1,13 +1,11 @@
 # 🎣 Fisch AI Macro
 
-**Update 1.10 (Mac test build):** Fixed a timing boundary that could stop
-Plaguereaver mode with `ValueError: sleep length must be non-negative` after
-running for a while. The same fix covers pauses in the full fishing loop.
-Fn+F7 toggles Plaguereaver mode, which
-holds the left mouse button for 0.5 seconds and releases it for 0.5 seconds
-repeatedly. Fn+F8 starts the full fishing loop and turns off Plaguereaver mode.
-These changes passed automated tests; live behavior on your Mac still needs
-your test.
+**Update 1.11 (Mac test build):** Reel detection now accepts a visible fish
+line and control bar when the translucent track is too light for the original
+dark-track check. It also detects a narrower dark track and rejects a blank
+capture as reel UI. The earlier Plaguereaver timing fix and Fn+F7 toggle remain
+included. These changes passed automated tests and an older recording replay;
+live behavior on your Mac still needs your test.
 
 A hands-free **autopilot** for the Roblox game **Fisch**. It watches your screen with
 a lightweight local vision engine and plays the whole fishing loop for you — cast,
