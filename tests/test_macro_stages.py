@@ -123,6 +123,31 @@ class StageTests(unittest.TestCase):
         self.assertEqual(macro.input.reel_actions, ["hold", "release", "hold", "release"])
         self.assertEqual(macro.input.clicks, [])
 
+    def test_plaguereaver_sleep_does_not_go_negative_at_deadline(self):
+        macro = self.make_macro(FakeVision(reel_after=999))
+        macro.plaguereaver_running = True
+        clock_readings = iter([0.0, 0.499, 0.501])
+        sleeps = []
+        with patch.object(self.macro_module.time, "monotonic",
+                          side_effect=lambda: next(clock_readings)), \
+             patch.object(self.macro_module.time, "sleep",
+                          side_effect=lambda seconds: sleeps.append(seconds)):
+            macro._sleep_plaguereaver(0.5)
+        self.assertEqual(len(sleeps), 1)
+        self.assertGreater(sleeps[0], 0)
+
+    def test_full_loop_sleep_does_not_go_negative_at_deadline(self):
+        macro = self.make_macro(FakeVision(reel_after=999))
+        clock_readings = iter([0.0, 0.499, 0.501])
+        sleeps = []
+        with patch.object(self.macro_module.time, "time",
+                          side_effect=lambda: next(clock_readings)), \
+             patch.object(self.macro_module.time, "sleep",
+                          side_effect=lambda seconds: sleeps.append(seconds)):
+            macro._sleep_interruptible(0.5)
+        self.assertEqual(len(sleeps), 1)
+        self.assertGreater(sleeps[0], 0)
+
     def test_run_dispatches_plaguereaver_instead_of_fishing_stages(self):
         macro = self.make_macro(FakeVision(reel_after=999))
         macro.running = False

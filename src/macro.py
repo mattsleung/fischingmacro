@@ -136,8 +136,11 @@ class FischMacro:
 
     def _sleep_plaguereaver(self, seconds: float) -> None:
         end = time.monotonic() + seconds
-        while self.alive and self.plaguereaver_running and time.monotonic() < end:
-            time.sleep(min(0.02, end - time.monotonic()))
+        while self.alive and self.plaguereaver_running:
+            remaining = end - time.monotonic()
+            if remaining <= 0:
+                return
+            time.sleep(min(0.02, remaining))
 
     def _do_plaguereaver_cycle(self) -> None:
         if not self.alive or not self.plaguereaver_running:
@@ -468,10 +471,11 @@ class FischMacro:
 
     def _sleep_interruptible(self, seconds: float) -> None:
         end = time.time() + seconds
-        while time.time() < end:
-            if not self.running or not self.alive:
+        while self.running and self.alive:
+            remaining = end - time.time()
+            if remaining <= 0:
                 return
-            time.sleep(min(0.03, end - time.time()))
+            time.sleep(min(0.03, remaining))
 
     def _log(self, msg: str) -> None:
         if self._debug.get("print_state", True):
