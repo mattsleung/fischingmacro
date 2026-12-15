@@ -1,5 +1,12 @@
 # 🎣 Fisch AI Macro
 
+**Update 1.11 (Mac test build):** Reel detection now accepts a visible fish
+line and control bar when the translucent track is too light for the original
+dark-track check. It also detects a narrower dark track and rejects a blank
+capture as reel UI. The earlier Plaguereaver timing fix and Fn+F7 toggle remain
+included. These changes passed automated tests and an older recording replay;
+live behavior on your Mac still needs your test.
+
 A hands-free **autopilot** for the Roblox game **Fisch**. It watches your screen with
 a lightweight local vision engine and plays the whole fishing loop for you — cast,
 shake, and reel — while an optional **Hugging Face cloud AI** grades each catch and
@@ -40,16 +47,35 @@ CAST → WAIT FOR BITE → SHAKE (click the blue ring, if shown) → REEL (keep 
 1. **Cast** – clicks/holds at your cast point to throw the rod.
 2. **Shake** – the vision engine finds the blue/cyan circular "Shake!" prompt
    in its configured region and clicks its center. Some rods skip this prompt;
-   the macro can move directly to reeling when it sees the reel UI.
-3. **Reel** – it tracks the narrow fish line and the wide white control zone.
-   Holding left-click moves the white zone right; releasing moves it left.
-   The macro tries to keep the white zone centered on the fish line.
+   the macro can move directly to reeling when it sees the large reel track or
+   its markers. It waits briefly for both the fish line and control bar before
+   moving the mouse. Prompt clicks are spaced apart so the game can respond.
+   If neither prompt nor reel UI appears for five seconds, it retries the cast
+   up to three times before pausing with an explanation in Terminal.
+3. **Reel** – it tracks the narrow fish line and wide control zone, which can
+   turn dark red when it misses the fish. Holding left-click moves the zone
+   right; releasing moves it left. The macro uses full input to catch up when
+   far away and uses smaller corrections near the center of the fish. After the
+   reel UI disappears, it waits for the catch animation before casting again.
+   If that cast is not accepted, the shake/reel watchdog retries it.
 4. **Grade (optional, cloud)** – it screenshots the caught-fish popup and asks the
    Hugging Face model whether it's a good/rare catch; if so, it presses your
    favorite key to keep it.
 
 Everything the vision engine looks for (screen regions + colors) lives in
 `config.json`, so you can tune it to any resolution or UI theme without editing code.
+
+### Reel troubleshooting
+
+If the bar still stops following the fish, set `debug.save_reel_frames` to
+`true` in `config.json`, restart the macro, and make one short fishing attempt.
+The `reel_debug` folder will contain up to 120 images of **only the reel area**,
+spaced at least 0.25 seconds apart. A green line marks the detected fish, a
+blue-orange line marks the control bar, and the text shows whether the macro
+held or released the mouse. A missing line means that marker was not detected
+in that frame. Set the option back to `false` after collecting the images;
+delete the folder when you no longer need it. The macro does not upload these
+images.
 
 ---
 
@@ -104,14 +130,26 @@ dist/FischMacro.app      dist/FischCalibrate.app        (macOS)
 ### Hotkeys
 | Key | Action |
 |-----|--------|
+| **F7** | Toggle Plaguereaver mode: hold left mouse for 0.5 seconds, release for 0.5 seconds, repeat |
 | **F8** | Start / stop the autopilot |
 | **F9** | Quit the program |
 
 *(Change these in `config.json` under `"hotkeys"`.)*
 
-### One cast without the fishing automation
+### Plaguereaver mode
 
-To open the separate **Perfect Cast (once)** button, run
+Focus Roblox and press **Fn+F7** on a Mac to start the Plaguereaver cycle.
+It presses and holds the left mouse button for **0.5 seconds**, releases it for
+**0.5 seconds**, and repeats. Press **Fn+F7** again to stop and release the
+button. The mode uses the mouse's current position; it does not move the cursor,
+look for a cast meter, shake, or reel. Pressing **Fn+F8** switches to the full
+fishing loop. **Fn+F9** quits and releases the mouse button. Depending on your
+Mac keyboard settings, the function keys may work without holding Fn.
+
+The full fishing loop uses `timings.cast_hold_seconds` for its timed cast,
+then watches for shake and reel.
+
+The separate **Perfect Cast (once)** button window is still available. To open it, run
 `python src/perfect_cast.py` from the project folder using the Python environment
 where you installed `requirements.txt`. On the Apple Silicon setup described in
 `docs/MAC_SETUP.md`, the command is:
@@ -123,13 +161,10 @@ where you installed `requirements.txt`. On the Apple Silicon setup described in
 Click the button, then focus Roblox during the three-second countdown. The
 window makes one cast and returns to idle. It never starts shake or reel
 automation. Close any running autopilot first. You can click the button again
-for another single cast.
+for another single cast. This separate window uses the fixed
+`timings.perfect_cast_hold_seconds` setting and does not watch the meter.
 
-`timings.perfect_cast_hold_seconds` in `config.json` sets how long the mouse is
-held; its initial value is 0.35 seconds. This is a timed cast, so a **Perfect**
-rating is not guaranteed until that timing is calibrated against your game's
-cast meter. If the window says Tkinter is unavailable, use a Python build with
-Tk support.
+If the window says Tkinter is unavailable, use a Python build with Tk support.
 
 ---
 
@@ -227,15 +262,22 @@ blocks fishing.
 | `cast.click_x_frac` / `click_y_frac` | Where the rod is cast (0..1 of screen). |
 | `shake.hsv_lower/upper` | Color of the blue/cyan "Shake!" ring; dark circular prompts are detected separately. |
 | `shake.min_blob_area` | Ignore blobs smaller than this (kills noise). |
+| `shake.click_interval_seconds` | Minimum pause between shake clicks. |
 | `reel.target_hsv_*` | Color of the narrow blue-gray fish line. |
 | `reel.control_hsv_*` | Color of the wide white control zone. |
+| `reel.control_dark_hsv_*` / `control_dark_wrap_hsv_*` | Both red hue ranges of the large moving bar after it misses the fish. |
 | `reel.deadzone_frac` | Width of the central zone where the macro uses short clicks to steady the bar. |
 | `reel.hold_bias` | Fraction of each central pulse spent holding (0..1, default 0.5). |
 | `reel.lookahead_seconds` | How far ahead to predict the bar's position before switching direction. |
 | `reel.pulse_seconds` | Length of each hold/release cycle near the fish line. |
+| `reel.min_switch_seconds` | Minimum time between direction changes near the fish; large misses override it. |
 | `reel.catchup_frac` | Distance from the fish beyond which the macro holds or releases continuously to catch up. |
 | `reel.progress.enabled` | Experimental progress-bar detection; leave disabled until calibrated. |
 | `timings.*` | All the delays/timeouts, in seconds. |
+| `timings.shake_idle_retry_seconds` / `max_no_ui_retries` | How long to wait for shake/reel UI and how many casts to retry before pausing. Increase the wait for slow lure rods. |
+| `timings.post_reel_cooldown_seconds` | Wait after the reel bar disappears before attempting the next cast. |
+| `timings.reel_start_timeout_seconds` | Return to shake detection when a reel handoff was false and the large track is absent. |
+| `timings.reel_marker_timeout_seconds` | Pause with a calibration hint if the large track remains visible but its fish/control markers cannot be read. |
 | `catch.region` | Where the caught-fish popup appears (for the HF brain). |
 | `catch.favorite_key` | Key to press on a good catch (Fisch's default: `f`). |
 | `catch.act_on_good` | Auto-press favorite key when HF says "good". |
