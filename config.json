@@ -1,7 +1,7 @@
 {
   "monitor": 1,
   "hotkeys": {
-    "perfect_cast_once": "f7",
+    "plaguereaver_toggle": "f7",
     "start_stop": "f8",
     "quit": "f9"
   },
@@ -33,7 +33,7 @@
   },
 
   "perfect_cast": {
-    "comment": "The one-shot window uses the countdown; Fn+F7 reads result text above the character when Tesseract is installed.",
+    "comment": "Settings for the separate perfect_cast.py window. Fn+F7 toggles the Plaguereaver hold/release cycle.",
     "focus_delay_seconds": 3,
     "result_region": { "x": 0.44, "y": 0.38, "w": 0.14, "h": 0.05 }
   },

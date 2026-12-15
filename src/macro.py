@@ -16,7 +16,7 @@ The brain. A small state machine that plays Fisch on autopilot:
               until the catch completes or times out.
 
 Hotkeys (global, work even when Roblox is focused):
-    F7  -> one meter-timed cast, without shake or reel
+    F7  -> toggle the Plaguereaver hold/release cycle
     F8  -> start / stop the autopilot
     F9  -> quit the program
 
@@ -28,10 +28,8 @@ from __future__ import annotations
 import json
 import os
 import sys
-import threading
 import time
 from collections import deque
-from datetime import datetime, timezone
 from enum import Enum, auto
 from pathlib import Path
 
@@ -41,9 +39,7 @@ from pynput import keyboard
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from hf_client import HuggingFaceBrain          # noqa: E402
-from cast_feedback import adjusted_lead, append_history, recognize_result  # noqa: E402
 from input_controller import InputController  # noqa: E402
-from perfect_cast import cast_at_meter_target   # noqa: E402
 from paths import resolve_config_path, setup_logging  # noqa: E402
 from vision import ReelController, Vision     # noqa: E402
 
@@ -72,9 +68,8 @@ class FischMacro:
         self.running = False           # is the autopilot actively fishing?
         self.alive = True              # is the program itself alive?
         self.state = State.IDLE
-        self._one_cast_pending = False
-        self._one_cast_active = False
-        self._one_cast_key_down = False
+        self.plaguereaver_running = False
+        self._plaguereaver_key_down = False
         self._start_stop_key_down = False
         self._shake_retries = 0
 
@@ -82,22 +77,11 @@ class FischMacro:
         self._t = self.cfg["timings"]
         self._debug = self.cfg.get("debug", {})
         self._cast_feedback_dir = Path(config_path).parent
-        self._cast_lead_ms = float(self._t.get("perfect_cast_lead_ms", 25))
-        self._cast_direction = 1
-        self._last_cast_result = None
-        tuning_path = self._cast_feedback_dir / "cast_tuning.json"
-        try:
-            tuning = json.loads(tuning_path.read_text(encoding="utf-8"))
-            if tuning.get("schema_version") == 2:
-                lead = float(tuning["lead_ms"])
-                if 0 <= lead <= 70:
-                    self._cast_lead_ms = lead
-                self._cast_direction = -1 if tuning.get("direction") == -1 else 1
-                self._last_cast_result = tuning.get("last_result")
-            else:
-                print("[CAST] Old cast tuning uses a different timing rule; starting new lead calibration.")
-        except (OSError, ValueError, KeyError, TypeError):
-            pass
+
+    def _plaguereaver_hotkey(self) -> str:
+        hotkeys = self.cfg["hotkeys"]
+        return hotkeys.get("plaguereaver_toggle",
+                           hotkeys.get("perfect_cast_once", "f7"))
 
     # ---- hotkeys --------------------------------------------------------
     def _on_key(self, key) -> None:
@@ -105,10 +89,10 @@ class FischMacro:
         if name is None:
             return
         name = name.lower()
-        if name == self.cfg["hotkeys"].get("perfect_cast_once", "f7"):
-            if not self._one_cast_key_down:
-                self._one_cast_key_down = True
-                self.request_one_cast()
+        if name == self._plaguereaver_hotkey():
+            if not self._plaguereaver_key_down:
+                self._plaguereaver_key_down = True
+                self.toggle_plaguereaver()
         elif name == self.cfg["hotkeys"]["start_stop"]:
             if not self._start_stop_key_down:
                 self._start_stop_key_down = True
@@ -118,15 +102,15 @@ class FischMacro:
 
     def _on_release(self, key) -> None:
         name = getattr(key, "name", None) or getattr(key, "char", None)
-        if name and name.lower() == self.cfg["hotkeys"].get("perfect_cast_once", "f7"):
-            self._one_cast_key_down = False
+        if name and name.lower() == self._plaguereaver_hotkey():
+            self._plaguereaver_key_down = False
         if name and name.lower() == self.cfg["hotkeys"]["start_stop"]:
             self._start_stop_key_down = False
 
     def toggle(self) -> None:
-        if self._one_cast_pending or self._one_cast_active:
-            print("[CAST] One-time cast is in progress; wait for it to finish.")
-            return
+        if self.plaguereaver_running:
+            self.plaguereaver_running = False
+            self.input.cleanup()
         self.running = not self.running
         if self.running:
             self.state = State.CAST
@@ -138,107 +122,48 @@ class FischMacro:
             self.state = State.IDLE
             print("\n[⏸] Autopilot OFF — idle. (press F8 to resume)")
 
-    def request_one_cast(self) -> None:
-        if self._one_cast_pending or self._one_cast_active or not self.alive:
+    def toggle_plaguereaver(self) -> None:
+        if self.plaguereaver_running:
+            self.plaguereaver_running = False
+            self.input.cleanup()
+            print("\n[PLAGUEREAVER] OFF — mouse released.")
             return
         self.running = False
-        self.input.cleanup()
         self.state = State.IDLE
-        self._one_cast_pending = True
-        print("\n[CAST] One cast requested. Full fishing loop is off.")
+        self.input.cleanup()
+        self.plaguereaver_running = True
+        print("\n[PLAGUEREAVER] ON — hold 0.5s, release 0.5s. Press F7 to stop.")
 
-    def _do_one_cast(self) -> None:
-        self._one_cast_pending = False
-        self._one_cast_active = True
+    def _sleep_plaguereaver(self, seconds: float) -> None:
+        end = time.monotonic() + seconds
+        while self.alive and self.plaguereaver_running and time.monotonic() < end:
+            time.sleep(min(0.02, end - time.monotonic()))
+
+    def _do_plaguereaver_cycle(self) -> None:
+        if not self.alive or not self.plaguereaver_running:
+            return
         try:
-            self._perform_visual_cast()
+            self.input.hold_left()
+            self._sleep_plaguereaver(0.5)
         except Exception as exc:
-            print(f"[CAST] One cast failed: {exc}")
+            self.plaguereaver_running = False
+            print(f"[PLAGUEREAVER] Mouse input failed: {exc}. Mode stopped; "
+                  "check Accessibility permission for Terminal/Python.")
         finally:
-            self.input.cleanup()
-            self.running = False
-            self.state = State.IDLE
-            self._one_cast_active = False
-
-    def _perform_visual_cast(self) -> None:
-        """Cast and learn from its result; used by Fn+F7 and the full loop."""
-        self.vision._cast_meter_x = None
-        started = time.monotonic()
-        samples = []
-        target = float(self.cfg["timings"]["perfect_cast_target_fill"])
-        lead_ms = getattr(self, "_cast_lead_ms", float(
-            self.cfg["timings"].get("perfect_cast_lead_ms", 25)))
-        release_pass = cast_at_meter_target(
-            self.cfg, self.input, self.vision.mon,
-            self.vision.read_cast_meter_fill, lead_ms=lead_ms,
-            on_sample=samples.append,
-            should_continue=lambda: getattr(self, "alive", True) and
-            (self.running or self._one_cast_active))
-        self._last_cast_release_at = time.monotonic()
-        found_target = bool(release_pass)
-        release_ms = round((self._last_cast_release_at - started) * 1000)
-        self.stats["casts"] += 1
-        if found_target:
-            print(f"[CAST] Released on meter pass {release_pass}.")
-        else:
-            print("[CAST] Meter target missed after two passes or time limit. Released safely.")
-        result = None
-        raw_text = ""
-        result_seen_ms = None
-        ocr_attempts = []
-        region = self.cfg.get("perfect_cast", {}).get("result_region")
-        if region and hasattr(self.vision, "capture_png"):
-            for _ in range(8):
-                time.sleep(.15)
-                before = time.monotonic()
-                result, raw_text = recognize_result(self.vision.capture_png(region))
-                ocr_attempts.append({"time_ms": round((time.monotonic() - started) * 1000),
-                                     "read_ms": round((time.monotonic() - before) * 1000, 2),
-                                     "text": raw_text, "result": result})
-                if result or raw_text == "tesseract unavailable":
-                    if result:
-                        result_seen_ms = ocr_attempts[-1]["time_ms"]
-                    break
-        print(f"[CAST] Result: {result or 'unconfirmed'}; hold {release_ms} ms; "
-              f"meter reads {len(samples)}; lead {lead_ms:g} ms; "
-              f"pass {release_pass or 'none'}.")
-        if not result:
-            print(f"[CAST] Result reason: {raw_text or 'no readable result label in the configured area'}.")
-        next_lead_ms = lead_ms
-        if found_target and result:
-            next_lead_ms, self._cast_direction = adjusted_lead(
-                lead_ms, result, self._last_cast_result, self._cast_direction)
-            self._cast_lead_ms = next_lead_ms
-            self._last_cast_result = result
-        record = {"schema_version": 2,
-                  "at_utc": datetime.now(timezone.utc).isoformat(),
-                  "result": result or "unconfirmed", "ocr_text": raw_text,
-                  "hold_ms": release_ms, "meter_reads": len(samples),
-                  "result_seen_ms": result_seen_ms,
-                  "ocr_attempts": ocr_attempts,
-                  "first_meter_ms": next((s["time_ms"] for s in samples
-                                          if s["fill"] is not None and s["accepted"]), None),
-                  "release_fill": next((s["fill"] for s in reversed(samples)
-                                        if s["fill"] is not None and s["accepted"]), None),
-                  "target_fill": target, "lead_ms": lead_ms,
-                  "next_lead_ms": next_lead_ms,
-                  "release_pass": release_pass,
-                  "target_reached": found_target, "samples": samples}
-        if hasattr(self, "_cast_feedback_dir"):
             try:
-                append_history(self._cast_feedback_dir / "cast_history.jsonl", record)
-                (self._cast_feedback_dir / "cast_tuning.json").write_text(
-                    json.dumps({"schema_version": 2,
-                                "lead_ms": next_lead_ms,
-                                "direction": self._cast_direction,
-                                "last_result": self._last_cast_result}, indent=2),
-                    encoding="utf-8")
-            except OSError as exc:
-                print(f"[CAST] Could not write cast history: {exc}")
+                self.input.release_left()
+            except Exception as exc:
+                self.plaguereaver_running = False
+                self.input.cleanup()
+                print(f"[PLAGUEREAVER] Could not release the mouse: {exc}. "
+                      "Mode stopped; check Accessibility permission.")
+        if self.alive and self.plaguereaver_running:
+            self._sleep_plaguereaver(0.5)
 
     def shutdown(self) -> None:
         print("\n[✗] Quitting…")
         self.running = False
+        self.plaguereaver_running = False
         self.alive = False
         self.input.cleanup()
 
@@ -251,8 +176,8 @@ class FischMacro:
 
         try:
             while self.alive:
-                if self._one_cast_pending:
-                    self._do_one_cast()
+                if self.plaguereaver_running:
+                    self._do_plaguereaver_cycle()
                     continue
                 if not self.running:
                     time.sleep(0.05)
@@ -285,8 +210,7 @@ class FischMacro:
     def _do_cast(self) -> None:
         self._log("cast")
         try:
-            # The continuous loop favors reaching shake/reel quickly. Keep
-            # visual meter timing and result OCR for the separate F7 action.
+            # The continuous loop uses a short timed cast to reach shake/reel.
             cast = self.cfg["cast"]
             x, y = self.vision.frac_to_abs_point(
                 float(cast["click_x_frac"]), float(cast["click_y_frac"]))
@@ -565,7 +489,7 @@ class FischMacro:
                  else "off (keeping every catch)")
         print(f"  Catch brain   : {brain}")
         print(f"  Start / Stop  : {sk}")
-        print(f"  Cast once     : {self.cfg['hotkeys'].get('perfect_cast_once', 'f7').upper()}")
+        print(f"  Plaguereaver  : {self._plaguereaver_hotkey().upper()} (toggle)")
         print(f"  Quit          : {qk}")
         print("-" * 58)
         print("  Focus the Roblox window, then press START.")

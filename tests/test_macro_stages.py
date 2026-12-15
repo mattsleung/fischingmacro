@@ -1,9 +1,7 @@
 """State transitions tested without a screen, keyboard hook, or mouse input."""
 
 import importlib.util
-import json
 import sys
-import tempfile
 import types
 import unittest
 from pathlib import Path
@@ -84,83 +82,100 @@ class StageTests(unittest.TestCase):
         macro = self.macro_module.FischMacro.__new__(self.macro_module.FischMacro)
         macro.vision = vision
         macro.input = FakeInput()
-        macro.cfg = {"shake": {"click_settle_seconds": 0}}
+        macro.cfg = {"shake": {"click_settle_seconds": 0},
+                     "hotkeys": {"plaguereaver_toggle": "f7",
+                                 "start_stop": "f8", "quit": "f9"}}
         macro._t = {"shake_scan_timeout_seconds": timeout}
         macro._debug = {"print_state": False}
         macro.running = True
+        macro.alive = True
+        macro.plaguereaver_running = False
+        macro._plaguereaver_key_down = False
+        macro._start_stop_key_down = False
         macro.state = self.macro_module.State.SHAKE
         return macro
 
-    def test_f7_casts_once_then_returns_to_idle(self):
+    def test_f7_toggles_plaguereaver_and_ignores_key_repeat(self):
         macro = self.make_macro(FakeVision(reel_after=999))
-        macro.vision.mon = {"left": 0, "top": 0, "width": 100, "height": 100}
-        macro.vision.read_cast_meter_fill = lambda: .5
-        macro.cfg["hotkeys"] = {"perfect_cast_once": "f7", "start_stop": "f8",
-                                 "quit": "f9"}
-        macro.cfg["timings"] = {"perfect_cast_target_fill": .97}
-        macro.alive = True
-        macro.stats = {"casts": 0}
-        macro._one_cast_pending = False
-        macro._one_cast_active = False
-        macro._one_cast_key_down = False
         key = types.SimpleNamespace(name="f7")
-
         macro._on_key(key)
-        macro._on_key(key)  # key repeat must not queue another cast
-        self.assertTrue(macro._one_cast_pending)
+        self.assertTrue(macro.plaguereaver_running)
         self.assertFalse(macro.running)
-        with patch.object(self.macro_module, "cast_at_meter_target", return_value=1) as one_cast, \
-             patch.object(macro, "_do_shake", side_effect=AssertionError("shake started")), \
-             patch.object(macro, "_do_reel", side_effect=AssertionError("reel started")):
-            macro._do_one_cast()
-        one_cast.assert_called_once()
-        self.assertEqual(one_cast.call_args.args[:3],
-                         (macro.cfg, macro.input, macro.vision.mon))
-        self.assertTrue(callable(one_cast.call_args.args[3]))
         self.assertEqual(macro.state, self.macro_module.State.IDLE)
-        self.assertFalse(macro.running)
-        self.assertEqual(macro.stats["casts"], 1)
+        macro._on_key(key)  # held key must not immediately turn the mode off
+        self.assertTrue(macro.plaguereaver_running)
         macro._on_release(key)
-        self.assertFalse(macro._one_cast_key_down)
+        macro._on_key(key)
+        self.assertFalse(macro.plaguereaver_running)
+        self.assertTrue(macro.input.cleaned)
 
-    def test_cast_records_rating_and_tunes_next_lead(self):
+    def test_plaguereaver_cycles_half_second_down_and_up(self):
         macro = self.make_macro(FakeVision(reel_after=999))
-        macro.vision.mon = {"left": 0, "top": 0, "width": 100, "height": 100}
-        macro.vision.read_cast_meter_fill = lambda: .995
-        macro.vision.capture_png = lambda region: b"frame"
-        macro.cfg = {"timings": {"perfect_cast_target_fill": .995},
-                     "perfect_cast": {"result_region": {"x": .4}}}
-        macro.stats = {"casts": 0}
-        macro._one_cast_active = False
-        macro._one_cast_pending = True
-        macro._cast_lead_ms = 25
-        macro._cast_direction = 1
-        macro._last_cast_result = None
-        with tempfile.TemporaryDirectory() as directory:
-            macro._cast_feedback_dir = Path(directory)
+        macro.plaguereaver_running = True
+        macro.running = False
+        clock = [0.0]
+        with patch.object(self.macro_module.time, "monotonic", side_effect=lambda: clock[0]), \
+             patch.object(self.macro_module.time, "sleep",
+                          side_effect=lambda seconds: clock.__setitem__(0, clock[0] + seconds)):
+            macro._do_plaguereaver_cycle()
+            macro._do_plaguereaver_cycle()
+        self.assertAlmostEqual(clock[0], 2.0, places=6)
+        self.assertEqual(macro.input.reel_actions, ["hold", "release", "hold", "release"])
+        self.assertEqual(macro.input.clicks, [])
 
-            def cast_once(_config, _input, _monitor, read_fill, lead_ms,
-                          on_sample, should_continue):
-                self.assertEqual(lead_ms, 25)
-                self.assertTrue(should_continue())
-                on_sample({"time_ms": 100, "read_ms": 3, "fill": .97,
-                           "accepted": True, "velocity_per_s": 1.2,
-                           "projected_fill": 1.0})
-                return 1
+    def test_run_dispatches_plaguereaver_instead_of_fishing_stages(self):
+        macro = self.make_macro(FakeVision(reel_after=999))
+        macro.running = False
 
-            with patch.object(self.macro_module, "cast_at_meter_target", side_effect=cast_once), \
-                 patch.object(self.macro_module, "recognize_result", return_value=("Fine", "Fine.")), \
-                 patch.object(self.macro_module.time, "sleep"):
-                macro._do_one_cast()
+        class FakeListener:
+            def __init__(self, on_press, on_release):
+                self.on_press = on_press
 
-            record = json.loads((Path(directory) / "cast_history.jsonl").read_text())
-            tuning = json.loads((Path(directory) / "cast_tuning.json").read_text())
-            self.assertEqual(record["result"], "Fine")
-            self.assertEqual(record["meter_reads"], 1)
-            self.assertEqual(record["next_lead_ms"], 30)
-            self.assertIsNotNone(record["result_seen_ms"])
-            self.assertEqual(tuning["lead_ms"], 30)
-            self.assertEqual(macro.state, self.macro_module.State.IDLE)
+            def start(self):
+                self.on_press(types.SimpleNamespace(name="f7"))
+
+            def stop(self):
+                pass
+
+        with patch.object(self.macro_module.keyboard, "Listener", FakeListener), \
+             patch.object(macro, "_print_banner"), \
+             patch.object(macro, "_step", side_effect=AssertionError("full loop started")), \
+             patch.object(macro, "_do_plaguereaver_cycle", side_effect=macro.shutdown) as cycle:
+            macro.run()
+        cycle.assert_called_once()
+
+    def test_stopping_plaguereaver_during_hold_releases_mouse(self):
+        macro = self.make_macro(FakeVision(reel_after=999))
+        key = types.SimpleNamespace(name="f7")
+        macro._on_key(key)
+        clock = [0.0]
+
+        def stop_on_first_sleep(seconds):
+            clock[0] += seconds
+            macro._on_release(key)
+            macro._on_key(key)
+
+        with patch.object(self.macro_module.time, "monotonic", side_effect=lambda: clock[0]), \
+             patch.object(self.macro_module.time, "sleep", side_effect=stop_on_first_sleep):
+            macro._do_plaguereaver_cycle()
+        self.assertFalse(macro.plaguereaver_running)
+        self.assertEqual(macro.input.reel_actions, ["hold", "release"])
+
+    def test_f8_switches_from_plaguereaver_to_full_loop(self):
+        macro = self.make_macro(FakeVision(reel_after=999))
+        macro.toggle_plaguereaver()
+        macro._on_key(types.SimpleNamespace(name="f8"))
+        self.assertFalse(macro.plaguereaver_running)
+        self.assertTrue(macro.running)
+        self.assertEqual(macro.state, self.macro_module.State.CAST)
+
+    def test_f9_stops_plaguereaver_and_releases_mouse(self):
+        macro = self.make_macro(FakeVision(reel_after=999))
+        macro.toggle_plaguereaver()
+        macro._on_key(types.SimpleNamespace(name="f9"))
+        self.assertFalse(macro.alive)
+        self.assertFalse(macro.plaguereaver_running)
+        self.assertTrue(macro.input.cleaned)
 
     def test_full_loop_cast_skips_perfect_meter_and_enters_wait(self):
         macro = self.make_macro(FakeVision(reel_after=999))
@@ -170,31 +185,13 @@ class StageTests(unittest.TestCase):
         macro.stats = {"casts": 0}
         macro.alive = True
         macro.state = self.macro_module.State.CAST
-        with patch.object(macro, "_perform_visual_cast") as visual_cast, \
-             patch.object(macro, "_sleep_interruptible") as sleep:
+        with patch.object(macro, "_sleep_interruptible") as sleep:
             macro._do_cast()
-        visual_cast.assert_not_called()
         sleep.assert_called_once_with(.2)
         self.assertEqual(macro.stats["casts"], 1)
         self.assertEqual(macro.input.clicks, [(50, 60)])
         self.assertEqual(macro.input.reel_actions, ["hold", "release"])
         self.assertEqual(macro.state, self.macro_module.State.WAIT_BITE)
-
-    def test_saved_lead_is_loaded_for_first_cast_after_restart(self):
-        with tempfile.TemporaryDirectory() as directory:
-            config_path = Path(directory) / "config.json"
-            config_path.write_text(json.dumps({"timings": {"perfect_cast_lead_ms": 25},
-                                               "debug": {}}))
-            (Path(directory) / "cast_tuning.json").write_text(json.dumps({
-                "schema_version": 2, "lead_ms": 40, "direction": -1,
-                "last_result": "Amazing"}))
-            with patch.object(self.macro_module, "Vision", return_value=object()), \
-                 patch.object(self.macro_module, "InputController", return_value=object()), \
-                 patch.object(self.macro_module, "HuggingFaceBrain", return_value=object()):
-                macro = self.macro_module.FischMacro(str(config_path))
-            self.assertEqual(macro._cast_lead_ms, 40)
-            self.assertEqual(macro._cast_direction, -1)
-            self.assertEqual(macro._last_cast_result, "Amazing")
 
     def test_fast_rod_can_skip_shake_and_enter_reel(self):
         macro = self.make_macro(FakeVision(reel_after=1))
@@ -277,11 +274,7 @@ class StageTests(unittest.TestCase):
 
     def test_f8_key_repeat_does_not_turn_macro_back_on(self):
         macro = self.make_macro(FakeVision(reel_after=999))
-        macro.cfg["hotkeys"] = {"perfect_cast_once": "f7", "start_stop": "f8",
-                                 "quit": "f9"}
         macro._start_stop_key_down = False
-        macro._one_cast_pending = False
-        macro._one_cast_active = False
         key = types.SimpleNamespace(name="f8")
         macro._on_key(key)
         macro._on_key(key)
